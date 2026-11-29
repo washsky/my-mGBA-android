@@ -19,7 +19,7 @@
     let searchPosition = -1;
     let searchLength = 0, beforeInput = null, accepted = null;
     let undoStack = [], redoStack = [];
-    let folded = false, visibleLines = [];
+    let folded = false, visibleLines = [], foldGroups = new Map();
     const foldedSource = $('foldedSource');
     const escape = text => String(text ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
     const lines = () => source.value.replace(/\r\n?/g, '\n').split('\n');
@@ -87,12 +87,37 @@
         return groups;
     }
 
-    function groupData() {
-        return pairs().map(p => ({
+    function groupValue(p) {
+        return {
             name: p.code || p.role === 'name' ? p.name.text.trim() : '代码（第 '+(p.name.line+1)+' 行）',
             code: [p.code ? p.code.text : p.role === 'code' ? p.name.text : '', p.settings.extra].filter(s => s && s.trim()).join('\n'),
             enabled: !!p.settings.enabled, directives: p.settings.directives || ''
-        }));
+        };
+    }
+    function groupData() {return pairs().map(groupValue);}
+    function codeKey(group) {
+        const normalized=text=>text.split('\n').map(line=>line.replace(/[ \t\r]/g,'').toUpperCase()).filter(Boolean);
+        const code=normalized(group.code || '');
+        return code.length ? JSON.stringify([normalized(group.directives || ''),code]) : null;
+    }
+    function foldedPeers(pair) {
+        const key=codeKey(groupValue(pair));
+        return folded && key ? pairs().filter(p=>codeKey(groupValue(p))===key) : [pair];
+    }
+    function deduplicateDraft() {
+        const seen=new Map(), remove=new Set();
+        for(const pair of pairs()) {
+            const value=groupValue(pair), code=codeKey(value);
+            if(!code)continue;
+            // Keep differently named aliases in the full source; only fold their display.
+            const name=pair.code || pair.role==='name' ? pair.name.text.trim() : '';
+            const key=JSON.stringify([name,code]), first=seen.get(key);
+            if(!first){seen.set(key,pair);continue;}
+            first.settings.enabled=first.settings.enabled || pair.settings.enabled;
+            if(pairLocked(pair) && !pairLocked(first))setPairLock(first,true);
+            remove.add(pair.name.line);if(pair.code)remove.add(pair.code.line);
+        }
+        if(remove.size)removeSourceLines(remove);
     }
     function signature() { return JSON.stringify(groupData().map(({enabled,...group})=>group)); }
     function snapshot() {
@@ -100,7 +125,7 @@
         Object.entries(meta).forEach(([key, value]) => settings[key] = {...value, open:false});
         return {source: source.value, meta:settings, gap:$('gapThreshold').value, orphan:$('orphanDefault').value, folded};
     }
-    function restore(state) {
+    function restore(state, deduplicate = false) {
         source.value = state.source;
         meta = state.meta || {};
         $('gapThreshold').value = state.gap || '1';
@@ -112,6 +137,7 @@
             if(p.settings.locked && !p.settings.lockRows)setPairLock(p,true);
         });
         folded=!!state.folded;
+        if(deduplicate)deduplicateDraft();
         previous = lines();
         render();
         validate();
@@ -127,13 +153,15 @@
     function rowMarkup(line, text, item) {
         if (!item) return `<div class="right-row blank" data-line="${line}"><span>${line+1}</span></div>`;
         const {pair, index, isName, isFirst} = item, settings = pair.settings;
-        const state = validity(index), locked = pairLocked(pair), rowLocked=lockMap().has(line);
+        const peers=folded ? foldGroups.get(pair.name.line) || [pair] : [pair];
+        const state = validity(index), locked = peers.some(pairLocked), rowLocked=lockMap().has(line) || (folded && locked);
         const count = settings.extra && settings.extra.trim() ? settings.extra.trim().split('\n').length : 0;
         const actions = isFirst ? `
+            ${peers.length>1 ? `<span title="相同完整代码合并显示；开关、锁定和删除作用于全部重复项">×${peers.length}</span>` : ''}
             <span class="validity ${state.error ? 'invalid' : state.valid ? 'valid' : ''}" title="${escape(state.error || '')}">${state.text}</span>
             ${pair.code ? `<button data-swap="${pair.name.line}" ${locked ? 'disabled' : ''} aria-label="名称与代码互换">⇅</button>` : `<button data-role="${pair.name.line}" ${locked ? 'disabled' : ''} aria-label="切换孤立行角色">${isName ? '→代码' : '→名称'}</button>`}
             <button data-expand="${pair.name.line}" aria-label="附加代码行">${count ? '附加 '+count+' 行' : '＋多行'}</button>
-            <label><input type="checkbox" data-enable="${pair.name.line}" ${settings.enabled ? 'checked' : ''} ${state.error ? 'disabled' : ''}>启用</label>
+            <label><input type="checkbox" data-enable="${pair.name.line}" ${peers.some(p=>p.settings.enabled) ? 'checked' : ''} ${state.error ? 'disabled' : ''}>启用</label>
             <label><input type="checkbox" data-lock="${pair.name.line}" ${locked ? 'checked' : ''}>锁定</label>
             <button data-delete="${pair.name.line}" aria-label="删除金手指">删除</button>` : '';
         return `<div class="right-row ${isName ? 'name' : 'code'} ${rowLocked ? 'locked' : ''}" data-line="${line}">
@@ -144,6 +172,14 @@
 
     function render(keepFoldedInput = false) {
         const all = lines(), groups = pairs(), map = {};
+        const seen=new Map(), duplicates=new Set();foldGroups=new Map();
+        groups.forEach(pair=>{
+            const key=codeKey(groupValue(pair));
+            if(!key){foldGroups.set(pair.name.line,[pair]);return;}
+            const first=seen.get(key);
+            if(first){foldGroups.get(first.name.line).push(pair);duplicates.add(pair.name.line);}
+            else {seen.set(key,pair);foldGroups.set(pair.name.line,[pair]);}
+        });
         groups.forEach((pair, index) => {
             map[pair.name.line] = {pair,index,isFirst:true,isName:!!pair.code || pair.role==='name'};
             if (pair.code) map[pair.code.line] = {pair,index,isFirst:false,isName:false};
@@ -151,13 +187,13 @@
         // Keep the active folded edit in place even while its text is temporarily empty.
         const editingFolded=keepFoldedInput && folded && foldedSource.contains(document.activeElement);
         visibleLines=editingFolded ? [...foldedSource.children].map(row=>Number(row.dataset.foldLine))
-            : all.map((_,line)=>line).filter(line=>!folded || (all[line].trim() && !(map[line] && !map[line].isFirst)));
+            : all.map((_,line)=>line).filter(line=>!folded || (all[line].trim() && !duplicates.has(line) && !(map[line] && !map[line].isFirst)));
         rows.innerHTML = visibleLines.map(line => {
             const text=all[line];
             const item = map[line];
             let html = rowMarkup(line, text, item);
             if (item && item.isFirst && item.pair.settings.open) {
-                const {pair} = item, m = pair.settings, locked=pairLocked(pair);
+                const {pair} = item, m = pair.settings, locked=folded ? (foldGroups.get(pair.name.line) || [pair]).some(pairLocked) : pairLocked(pair);
                 html += `<div class="extra"><label>格式 <select data-format="${pair.name.line}" ${locked ? 'disabled' : ''}>
                     <option value="">自动识别</option>${['GSAv1','GSAv1 raw','PARv3','PARv3 raw'].map(f => `<option ${m.directives===f ? 'selected' : ''}>${f}</option>`).join('')}</select></label>
                     <textarea data-extra="${pair.name.line}" ${locked ? 'readonly' : ''} aria-label="附加多行代码" placeholder="完整代码，每行一条，仅在右侧保存">${escape(m.extra)}</textarea></div>`;
@@ -165,6 +201,7 @@
             return html;
         }).join('');
         const protectedLines = lockMap();
+        if(folded)foldGroups.forEach((peers,line)=>{if(peers.some(pairLocked))protectedLines.set(line,true);});
         $('gutter').innerHTML = visibleLines.map(i => `<div class="${protectedLines.has(i) ? 'locked-line' : ''}">${protectedLines.has(i) ? '🔒' : i+1}</div>`).join('');
         if (!keepFoldedInput) {
             const scroll=foldedSource.scrollTop;
@@ -173,9 +210,10 @@
         }
         source.hidden=folded;foldedSource.hidden=!folded;
         $('searchHighlight').hidden=folded;
-        $('fold').textContent=folded?'展开空行和代码':'折叠空行和代码';
+        $('fold').textContent=folded?'展开全部':'折叠空行、代码和重复项';
         $('fold').setAttribute('aria-pressed',String(folded));
-        $('pairCount').textContent = groups.length;
+        $('pairCount').textContent = folded ? groups.length-duplicates.size : groups.length;
+        $('pairCount').title='原文 '+groups.length+' 组，相同代码合并后 '+(groups.length-duplicates.size)+' 组';
         previous = all.slice();
         $('gutter').style.transform = `translateY(${-leftView().scrollTop}px)`;
         paintSearch();
@@ -404,10 +442,13 @@
     });
     rows.addEventListener('change',event=>{
         const t=event.target;
-        if(t.dataset.enable!==undefined) meta[t.dataset.enable].enabled=t.checked;
+        if(t.dataset.enable!==undefined) {
+            const pair=pairs().find(p=>p.name.line===Number(t.dataset.enable));
+            if(pair)foldedPeers(pair).forEach(p=>p.settings.enabled=t.checked);
+        }
         if(t.dataset.lock!==undefined) {
             const pair=pairs().find(p=>p.name.line===Number(t.dataset.lock));
-            if(pair)setPairLock(pair,t.checked);render();
+            if(pair)foldedPeers(pair).forEach(p=>setPairLock(p,t.checked));render();
         }
         if(t.dataset.format!==undefined) {meta[t.dataset.format].directives=t.value;validate();}
     });
@@ -452,15 +493,12 @@
     };
 
     function askDelete(line) {
+        const pair=pairs().find(p=>p.name.line===line), count=pair ? foldedPeers(pair).length : 1;
+        $('deleteDialog').querySelector('strong').textContent=count>1?'删除这组金手指及其 '+(count-1)+' 个重复项？':'删除这组金手指？';
         $('deleteProgress').checked=false;$('deleteCheats').checked=false;
         $('deleteDialog').hidden=false;$('deleteDialog').dataset.line=line;
     }
-    $('cancelDelete').onclick=()=>$('deleteDialog').hidden=true;
-    $('confirmDelete').onclick=()=>{
-        const pair=pairs().find(p=>p.name.line===Number($('deleteDialog').dataset.line));
-        if(!pair)return;
-        deletionUndo=JSON.parse(JSON.stringify(snapshot()));
-        const remove=new Set([pair.name.line]);if(pair.code)remove.add(pair.code.line);
+    function removeSourceLines(remove) {
         const oldLines=lines(), moved={};
         Object.entries(meta).forEach(([key,value])=>{
             const n=Number(key), translate=line=>line-[...remove].filter(r=>r<line).length;
@@ -480,6 +518,15 @@
             } else moved[anchor]=value;
         });
         source.value=oldLines.filter((_,i)=>!remove.has(i)).join('\n');meta=moved;
+    }
+    $('cancelDelete').onclick=()=>$('deleteDialog').hidden=true;
+    $('confirmDelete').onclick=()=>{
+        const pair=pairs().find(p=>p.name.line===Number($('deleteDialog').dataset.line));
+        if(!pair)return;
+        deletionUndo=JSON.parse(JSON.stringify(snapshot()));
+        const remove=new Set();
+        foldedPeers(pair).forEach(p=>{remove.add(p.name.line);if(p.code)remove.add(p.code.line);});
+        removeSourceLines(remove);
         $('deleteDialog').hidden=true;render();
         requestSave(null,($('deleteProgress').checked?1:0)|($('deleteCheats').checked?2:0));
     };
@@ -534,7 +581,8 @@
         notice('已定位第 '+(line+1)+' 行第 '+(found-source.value.lastIndexOf('\n',found-1))+' 个字符。');
     };
     window.initializeCheats=data=>{
-        if(data.draft)restore(data.draft);
+        meta={};folded=false;clearSearch();
+        if(data.draft)restore(data.draft,true);
         else {
             const all=[];
             data.groups.forEach(g=>{

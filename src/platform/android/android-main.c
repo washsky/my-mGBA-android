@@ -429,6 +429,7 @@ static void _runAndroidCommand(struct mCoreThread* thread) {
 			struct mCheatDevice* device = core->cheatDevice(core);
 			if (device) {
 				mCheatParseFile(device, vf);
+					mAndroidCheatDeduplicate(core);
 				int autosave = 1;
 				mCoreConfigGetIntValue(&core->config, "cheatAutosave", &autosave);
 				device->autosave = autosave;
@@ -1513,13 +1514,14 @@ int mSDLRun(struct mSDLRenderer* renderer, struct mArguments* args) {
 	snprintf(_romTitle, sizeof(_romTitle), "%s", gameInfo.title[0] ? gameInfo.title : _romFilename);
 	SDL_AtomicSet(&_displayFrameCounter, 0);
 	mCoreAutoloadSave(renderer->core);
-	mCoreAutoloadPatch(renderer->core);
-	mCoreAutoloadCheats(renderer->core);
+	/* This loads the patch and cheats once; its default branch autoloads both. */
+	mArgumentsApplyFileLoads(args, renderer->core);
+	mAndroidCheatDeduplicate(renderer->core);
 	int autoload = 1;
 	if (mCoreConfigGetIntValue(&renderer->core->config, "autoload", &autoload) && autoload) {
 		mCoreLoadState(renderer->core, 0, _stateFlags(renderer->core, false));
+		mAndroidCheatDeduplicate(renderer->core);
 	}
-	mArgumentsApplyFileLoads(args, renderer->core);
 
 	renderer->audio.samples = renderer->core->opts.audioBuffers;
 	renderer->audio.sampleRate = renderer->core->opts.sampleRate ? renderer->core->opts.sampleRate : 44100;

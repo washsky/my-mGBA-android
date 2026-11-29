@@ -23,6 +23,73 @@ static struct mCheatDevice* create(struct mCore* core) {
     struct mCheatDevice* d=core->platform(core) == mPLATFORM_GBA ? GBACheatDeviceCreate() : GBCheatDeviceCreate();
     if(d)d->p=NULL;return d;
 }
+static bool sameCodeLine(const char* a, const char* b) {
+    for (;;) {
+        while (*a && isspace((unsigned char)*a)) ++a;
+        while (*b && isspace((unsigned char)*b)) ++b;
+        if (toupper((unsigned char)*a) != toupper((unsigned char)*b)) return false;
+        if (!*a) return true;
+        ++a; ++b;
+    }
+}
+static bool sameCodes(struct mCheatSet* a, struct mCheatSet* b) {
+    size_t lines=StringListSize(&a->lines);
+    if (!lines || lines!=StringListSize(&b->lines)
+            || mCheatListSize(&a->list)!=mCheatListSize(&b->list)
+            || mCheatPatchListSize(&a->romPatches)!=mCheatPatchListSize(&b->romPatches)) return false;
+    for (size_t i=0;i<lines;++i)
+        if (!sameCodeLine(*StringListGetPointer(&a->lines,i),*StringListGetPointer(&b->lines,i))) return false;
+    struct StringList ad,bd;
+    StringListInit(&ad,4);StringListInit(&bd,4);
+    a->dumpDirectives(a,&ad);b->dumpDirectives(b,&bd);
+    bool equal=StringListSize(&ad)==StringListSize(&bd);
+    if(equal)for(size_t i=0;i<StringListSize(&ad);++i)
+        if(strcmp(*StringListGetPointer(&ad,i),*StringListGetPointer(&bd,i)))equal=false;
+    for(size_t i=0;i<StringListSize(&ad);++i)free(*StringListGetPointer(&ad,i));
+    for(size_t i=0;i<StringListSize(&bd);++i)free(*StringListGetPointer(&bd,i));
+    StringListDeinit(&ad);StringListDeinit(&bd);
+    if(!equal)return false;
+    /* Identical encrypted text can have different inherited decoder state. */
+    for(size_t i=0;i<mCheatListSize(&a->list);++i) {
+        const struct mCheat* x=mCheatListGetPointer(&a->list,i), *y=mCheatListGetPointer(&b->list,i);
+        if(x->type!=y->type || x->repeat!=y->repeat)return false;
+        if(x->type>=CHEAT_IF_EQ && x->negativeRepeat!=y->negativeRepeat)return false;
+        if(x->type!=CHEAT_IF_BUTTON && x->type!=CHEAT_NEVER
+                && (x->width!=y->width || x->address!=y->address || x->operand!=y->operand))return false;
+        if((x->repeat>1 || x->type==CHEAT_ASSIGN_INDIRECT) && x->addressOffset!=y->addressOffset)return false;
+        if(x->repeat>1 && x->operandOffset!=y->operandOffset)return false;
+    }
+    for(size_t i=0;i<mCheatPatchListSize(&a->romPatches);++i) {
+        const struct mCheatPatch* x=mCheatPatchListGetPointer(&a->romPatches,i), *y=mCheatPatchListGetPointer(&b->romPatches,i);
+        if(x->address!=y->address || x->segment!=y->segment || x->value!=y->value
+                || x->width!=y->width || x->check!=y->check || (x->check && x->checkValue!=y->checkValue))return false;
+    }
+    return true;
+}
+static size_t deduplicateDevice(struct mCheatDevice* device) {
+    size_t removed=0;
+    for(size_t i=0;i<mCheatSetsSize(&device->cheats);++i) {
+        struct mCheatSet* first=*mCheatSetsGetPointer(&device->cheats,i);
+        for(size_t j=i+1;j<mCheatSetsSize(&device->cheats);) {
+            struct mCheatSet* duplicate=*mCheatSetsGetPointer(&device->cheats,j);
+            if(!sameCodes(first,duplicate)){++j;continue;}
+            bool enabled=first->enabled || duplicate->enabled;
+            duplicate->enabled=false;mCheatRefresh(device,duplicate);
+            mCheatRemoveSet(device,duplicate);mCheatSetDeinit(duplicate);
+            first->enabled=enabled;
+            ++removed;
+        }
+    }
+    return removed;
+}
+size_t mAndroidCheatDeduplicate(struct mCore* core) {
+    struct mCheatDevice* device=core->cheatDevice(core);
+    size_t removed=device ? deduplicateDevice(device) : 0;
+#if defined(ENABLE_VFS) && defined(ENABLE_DIRECTORIES)
+    if(removed && device->autosave)mCheatAutosave(device);
+#endif
+    return removed;
+}
 static void jsonString(struct VFile* vf, const char* text) {
     vf->write(vf,"\"",1);
     for (const unsigned char* p=(const unsigned char*)(text?text:""); *p; ++p) {
@@ -147,7 +214,7 @@ static bool importFile(struct mCore* core,struct mCheatDevice* d,const char* pat
     if(vf)vf->close(vf);free(text);
     unsigned actual=0;if(imported)for(size_t i=0;i<mCheatSetsSize(&imported->cheats);++i){struct mCheatSet* s=*mCheatSetsGetPointer(&imported->cheats,i);actual+=StringListSize(&s->lines);if(!complete(core,s) || StringListSize(&s->lines)>512)ok=false;}
     bool empty=resetOnly && meaningful>0;
-    if(!ok || (!expected && !empty) || actual!=expected || !imported || (!mCheatSetsSize(&imported->cheats) && !empty) || mCheatSetsSize(&imported->cheats)+(replace?0:mCheatSetsSize(&d->cheats))>MAX_GROUPS){
+    if(!ok || (!expected && !empty) || actual!=expected || !imported || (!mCheatSetsSize(&imported->cheats) && !empty)){
         if(imported)mCheatDeviceDestroy(imported);snprintf(error,cap,"文件含无效／不完整代码或不支持的格式，原金手指未改变；支持 mGBA .cheats、Libretro .cht 和逐行代码文本");return false;
     }
     if(replace)mCheatDeviceClear(d);
@@ -192,7 +259,6 @@ bool mAndroidCheatChange(struct mCore* core,int action,int index,int type,bool e
     struct mCheatDevice* live=core->cheatDevice(core);if(!live){snprintf(error,cap,"当前核心不支持金手指");return false;}
     size_t count=mCheatSetsSize(&live->cheats);
     if((action==1 && (index< -1 || index>=(int)count)) || ((action==2 || action==3) && (index<0 || index>=(int)count))){snprintf(error,cap,"列表已变化，请重新打开金手指页面");return false;}
-    if(action==1 && index<0 && count>=MAX_GROUPS){snprintf(error,cap,"最多保存 128 组金手指");return false;}
     struct mCheatDevice* d=clone(core,live);if(!d){snprintf(error,cap,"无法准备金手指副本");return false;}bool ok=true;
     if(action==1)ok=parseManual(core,d,index,type,enabled,name,text,error,cap);
     else if(action==2)(*mCheatSetsGetPointer(&d->cheats,index))->enabled=enabled;
@@ -201,6 +267,10 @@ bool mAndroidCheatChange(struct mCore* core,int action,int index,int type,bool e
     else if(action==5)ok=importFile(core,d,text,index==1,error,cap);
     else if(action==7)mCheatDeviceClear(d);
     else {snprintf(error,cap,"未知的金手指操作");ok=false;}
+    if(ok) {
+        deduplicateDevice(d);
+        if(mCheatSetsSize(&d->cheats)>MAX_GROUPS){snprintf(error,cap,"最多保存 128 组不同的金手指");ok=false;}
+    }
     if(ok)ok=saveCandidate(core,live,d,backups,error,cap);
     if(ok){
         while(mCheatSetsSize(&live->cheats)){struct mCheatSet* s=*mCheatSetsGetPointer(&live->cheats,0);s->enabled=false;mCheatRefresh(live,s);mCheatRemoveSet(live,s);mCheatSetDeinit(s);}

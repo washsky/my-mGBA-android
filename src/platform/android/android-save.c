@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0 */
 #include "android-save.h"
+#include "android-cheats.h"
 #include <mgba/core/serialize.h>
 #include <mgba-util/vfs.h>
 #include <SDL.h>
@@ -123,6 +124,7 @@ static bool _importSave(struct mCore* core, struct VFile* vf, bool state, int fl
 	bool ok = false;
 	if (state) {
 		ok = mCoreLoadStateNamed(core, vf, flags);
+		if(ok && (flags & SAVESTATE_CHEATS))mAndroidCheatDeduplicate(core);
 	} else {
 		void* data = malloc(size);
 		if (data && vf->read(vf, data, size) == size) {

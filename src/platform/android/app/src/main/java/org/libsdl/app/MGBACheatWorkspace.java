@@ -47,7 +47,9 @@ final class MGBACheatWorkspace {
             String saved = preferences.getString(rom, null);
             if (saved != null) {
                 JSONObject state = new JSONObject(saved);
-                if (baseline.equals(state.optString("baseline"))) initial.put("draft",state.getJSONObject("draft"));
+                if (baseline.equals(state.optString("baseline"))
+                        || sameCheatsIgnoringDuplicates(baseline,state.optString("baseline")))
+                    initial.put("draft",state.getJSONObject("draft"));
             }
         } catch (Exception e) {
             view.destroy();
@@ -63,10 +65,13 @@ final class MGBACheatWorkspace {
         view.addJavascriptInterface(this,"AndroidCheats");
         final String json = initial.toString();
         view.setWebViewClient(new WebViewClient() {
+            private boolean initialized;
             @Override public boolean shouldOverrideUrlLoading(WebView web, WebResourceRequest request) { return true; }
             @Override public boolean shouldOverrideUrlLoading(WebView web, String url) { return true; }
             @Override public void onPageFinished(WebView web, String url) {
-                if (PAGE.equals(url)) web.evaluateJavascript("initializeCheats("+json+")",null);
+                if (PAGE.equals(url) && !initialized) {
+                    initialized=true;web.evaluateJavascript("initializeCheats("+json+")",null);
+                }
             }
         });
         dialog = new MGBAUi.Builder(activity).setView(view).create();
@@ -89,6 +94,24 @@ final class MGBACheatWorkspace {
         view.requestFocus();
         MGBAUi.wide(activity,dialog,true);
         view.loadUrl(PAGE);
+    }
+
+    private static boolean sameCheatsIgnoringDuplicates(String left, String right) {
+        try {return cheatKeys(left).equals(cheatKeys(right));}
+        catch(Exception e){return false;}
+    }
+
+    private static java.util.Map<String,Boolean> cheatKeys(String json) throws Exception {
+        java.util.Map<String,Boolean> result=new java.util.LinkedHashMap<>();
+        JSONArray groups=new JSONArray(json);
+        for(int i=0;i<groups.length();i++) {
+            JSONObject group=groups.getJSONObject(i);
+            String code=group.optString("code").replaceAll("[ \\t\\r]","").toUpperCase(java.util.Locale.ROOT);
+            String format=group.optString("directives").trim().toUpperCase(java.util.Locale.ROOT);
+            String key=new JSONArray().put(format).put(code).put(code.isEmpty()?group.optString("name"):"").toString();
+            result.put(key,Boolean.TRUE.equals(result.get(key)) || group.optBoolean("enabled"));
+        }
+        return result;
     }
 
     @JavascriptInterface public void close() {
