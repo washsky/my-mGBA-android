@@ -1,10 +1,11 @@
 <!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>金手指</title><style>
 :root{--line:#e5e7eb;--row:28px}*{box-sizing:border-box}body{margin:0;background:#f6f7f9;color:#20242b;font:14px/1.5 system-ui,sans-serif}button,input,select,textarea{font:inherit}button{border:1px solid var(--line);border-radius:6px;background:white;padding:5px 8px;cursor:pointer}button:disabled{opacity:.45}input[type=checkbox]{width:16px;height:16px}button:focus,input:focus,textarea:focus{outline:1px solid #2563eb}input,select{min-width:0}.app{padding:12px}.topbar,.toolbar{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:10px}h1{font-size:20px;margin:0}.topbar button{margin-left:auto}.toolbar{background:white;padding:8px;border:1px solid var(--line);border-radius:8px}.toolbar label{font-size:12px}.workspace{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}.panel{background:white;border:1px solid var(--line);border-radius:9px;min-width:0;overflow:hidden}.pane-head{height:40px;display:flex;align-items:center;gap:6px;padding:5px 8px;background:#f3f5f8;border-bottom:1px solid var(--line)}.pane-head input{width:0;flex:1;border:1px solid var(--line);border-radius:5px;padding:4px 6px}.editor-shell,.right-scroll{height:310px;overflow:auto}.editor-shell{display:grid;grid-template-columns:32px minmax(0,1fr);overflow:hidden}.gutter{overflow:hidden;background:#f3f5f8;border-right:1px solid var(--line);color:#8a929f;font:11px/28px monospace;text-align:right;padding-right:5px}.gutter div div{height:28px}.locked-line{background:#fff1cd}#source{width:100%;height:100%;border:0;resize:none;padding:0 7px;font:13px/28px monospace;white-space:pre;overflow-wrap:normal;background:#fbfcfe}.right-inner{min-width:555px}.right-row{display:grid;grid-template-columns:24px 30px minmax(90px,1fr) 390px;gap:3px;height:28px;align-items:center;padding:0 5px;border-bottom:1px solid #edf0f3}.right-row.name{background:#eff6ff}.right-row.code{background:#ecfdf5}.right-row.blank{background:#fafafa}.right-row input[data-edit]{width:100%;height:24px;border:1px solid transparent;background:transparent;font:12px monospace}.right-row input[data-edit]:focus{background:white;border-color:#2563eb}.right-row.locked input[data-edit]{color:#667085}.role,.line-no{font-size:10px;color:#737b88}.actions{display:flex;align-items:center;gap:4px;white-space:nowrap}.actions button{padding:1px 5px;font-size:11px}.actions label{font-size:11px;display:flex;align-items:center;gap:1px}.validity{font-size:11px;color:#88909c}.valid{color:#12815a}.invalid{color:#ca3030}.extra{padding:8px 10px;background:#ecfdf5}.extra textarea{display:block;width:100%;height:100px;font:13px/1.5 monospace;margin-top:6px}.match{box-shadow:inset 0 0 0 2px #eab308}.footer{margin-top:10px;display:flex;align-items:center;gap:10px}.status{color:#737b88;font-size:12px;flex:1}.footer button{background:#2563eb;color:white}.overlay{position:fixed;inset:0;background:#0006;z-index:10;display:grid;place-items:center}.overlay[hidden]{display:none}.dialog{background:white;border-radius:10px;padding:20px;width:min(90vw,380px)}.dialog label{display:block;margin:8px 0}.dialog footer{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}@media(max-width:760px){.app{padding:6px}.workspace{gap:6px}.editor-shell,.right-scroll{height:290px}.pane-head{padding:4px;gap:3px}.pane-head button{padding:3px 5px}.toolbar{gap:7px}}
 .source-wrap{position:relative;min-width:0;min-height:0;height:100%;overflow:hidden;background:#fbfcfe}#source{position:relative;background:transparent;display:block;margin:0}#source::selection{background:#facc15;color:#111827}#searchHighlight{position:absolute;inset:0;overflow:hidden;pointer-events:none}#searchMark{position:absolute;left:0;right:0;height:28px;background:#fef08a;border:1px solid #eab308}.matched-line{background:#facc15;color:#713f12}.editor-shell{grid-template-rows:minmax(0,1fr)}
+#searchMark{top:0;right:auto;width:max-content;min-width:100%;height:auto;margin:0;padding:0 7px;border:0;background:none;color:transparent;white-space:pre;tab-size:8;font:13px/28px monospace}#searchMark mark,.folded-mark mark{background:#facc15;color:transparent;box-shadow:0 0 0 1px #eab308}#source[hidden],#foldedSource[hidden]{display:none}#foldedSource{height:100%;overflow:auto}.folded-line{height:28px;position:relative;overflow:hidden}.folded-line input{display:block;position:relative;width:100%;height:28px;margin:0;border:0;padding:0 7px;background:transparent;font:13px/28px monospace}.folded-mark{position:absolute;inset:0;overflow:hidden;pointer-events:none;color:transparent}.folded-mark div{width:max-content;min-width:100%;white-space:pre;tab-size:8;padding:0 7px;font:13px/28px monospace}.folded-line input[readonly]{color:#667085}
 </style></head><body>
 <div class="app"><header class="topbar"><h1>金手指</h1><span id="pairCount">0</span>组<button id="tools">导入／导出</button></header>
-<div class="toolbar"><label>连续空行超过 <select id="gapThreshold"><option>1</option><option>2</option><option selected>3</option><option>4</option><option>5</option></select> 行断组</label><label>孤立行默认 <select id="orphanDefault"><option value="name">名称</option><option value="code">代码</option></select></label><label><input type="checkbox" id="syncScroll" checked>同步滚动</label><button id="add">新增一组</button><button id="lockValid">锁定所有有效金手指</button><button id="undo" disabled>撤销</button><button id="redo" disabled>前进一步</button></div>
-<main class="workspace"><section class="panel"><div class="pane-head"><input type="search" id="query" placeholder="搜索名称或代码" aria-label="搜索名称或代码"><button id="next">下一个</button></div><div class="editor-shell"><div class="gutter"><div id="gutter"></div></div><div class="source-wrap"><div id="searchHighlight" aria-hidden="true"><div id="searchMark" hidden></div></div><textarea id="source" wrap="off" spellcheck="false" aria-label="名称和代码原文"></textarea></div></div></section>
+<div class="toolbar"><label>连续空行超过 <select id="gapThreshold"><option selected>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select> 行断组</label><label>孤立行默认 <select id="orphanDefault"><option value="name">名称</option><option value="code">代码</option></select></label><label><input type="checkbox" id="syncScroll" checked>同步滚动</label><button id="add">新增一组</button><button id="lockValid">锁定所有有效金手指</button><button id="undo" disabled>撤销</button><button id="redo" disabled>前进一步</button><button id="fold" aria-pressed="false">折叠空行和代码</button></div>
+<main class="workspace"><section class="panel"><div class="pane-head"><input type="search" id="query" placeholder="搜索名称或代码" aria-label="搜索名称或代码"><button id="next">下一个</button></div><div class="editor-shell"><div class="gutter"><div id="gutter"></div></div><div class="source-wrap"><div id="searchHighlight" aria-hidden="true"><div id="searchMark" hidden></div></div><textarea id="source" wrap="off" spellcheck="false" aria-label="名称和代码原文"></textarea><div id="foldedSource" hidden aria-label="折叠后的名称和孤立代码"></div></div></div></section>
 <section class="panel"><div class="pane-head">行号 · 名称／代码 · 状态与操作</div><div class="right-scroll" id="rightScroll"><div class="right-inner"><div id="rightRows"></div></div></div></section></main>
 <footer class="footer"><div class="status" id="status">返回时自动保存并应用。无效项保留供编辑，不启用。</div><button id="back">返回</button></footer></div>
 <div id="deleteDialog" class="overlay" hidden><section class="dialog" role="dialog" aria-label="删除金手指"><strong>删除这组金手指？</strong><label><input id="deleteProgress" type="checkbox">备份当前进度</label><label><input id="deleteCheats" type="checkbox">备份当前金手指</label><footer><button id="cancelDelete">取消</button><button id="confirmDelete">删除</button></footer></section></div>
@@ -18,12 +19,44 @@
     let searchPosition = -1;
     let searchLength = 0, beforeInput = null, accepted = null;
     let undoStack = [], redoStack = [];
+    let folded = false, visibleLines = [];
+    const foldedSource = $('foldedSource');
     const escape = text => String(text ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
     const lines = () => source.value.replace(/\r\n?/g, '\n').split('\n');
     const notice = text => $('status').textContent = text;
 
-    function pairs(sourceLines = lines()) {
+    function lockMap() {
+        const result = new Map();
+        Object.entries(meta).forEach(([anchor,settings])=>{
+            if (!settings.locked) return;
+            Object.entries(settings.lockRows || {}).forEach(([offset,role])=>{
+                result.set(Number(anchor)+Number(offset),{role,settings});
+            });
+        });
+        return result;
+    }
+    function pairLocked(pair) {
+        const locks=lockMap(), end=pair.code ? pair.code.line : pair.name.line;
+        for (let line=pair.name.line;line<=end;line++) if(locks.has(line)) return true;
+        return false;
+    }
+    function setPairLock(pair, checked) {
+        if (!checked) {
+            const locks=lockMap(), end=pair.code ? pair.code.line : pair.name.line;
+            for(let line=pair.name.line;line<=end;line++) {
+                const lock=locks.get(line);if(lock)lock.settings.locked=false;
+            }
+            return;
+        }
+        const roles={}, end=pair.code ? pair.code.line : pair.name.line;
+        for(let line=pair.name.line;line<=end;line++) roles[line-pair.name.line]=null;
+        roles[0]=pair.code ? 'name' : pair.role;
+        if(pair.code)roles[pair.code.line-pair.name.line]='code';
+        pair.settings.lockRows=roles;pair.settings.locked=true;
+    }
+    function pairs(sourceLines = lines(), ignoreLocks = false) {
         const groups = [], segments = [];
+        const locks=ignoreLocks ? new Map() : lockMap();
         let part = [], blanks = 0;
         sourceLines.forEach((text, line) => {
             if (!text.trim()) { blanks++; return; }
@@ -32,19 +65,31 @@
             blanks = 0;
         });
         if (part.length) segments.push(part);
-        segments.forEach(segment => {
-            for (let i = 0; i < segment.length; i += 2) {
-                const name = segment[i], code = segment[i + 1];
-                const settings = meta[name.line] || (meta[name.line] = {extra:'', enabled:false, locked:false, directives:''});
-                groups.push({name, code, settings, role:settings.role || $('orphanDefault').value});
+        const add=(name,code,role)=>{
+            const settings=meta[name.line] || (meta[name.line]={extra:'',enabled:false,locked:false,directives:''});
+            groups.push({name,code,settings,role:role || settings.role || $('orphanDefault').value});
+        };
+        segments.forEach(segment=>{
+            let pending=null;
+            for(const row of segment) {
+                const role=locks.get(row.line)?.role;
+                if(role==='name') {
+                    if(pending)add(pending,undefined,locks.get(pending.line)?.role);
+                    pending=row;
+                } else if(role==='code') {
+                    if(pending){add(pending,row,'name');pending=null;}
+                    else add(row,undefined,'code');
+                } else if(pending){add(pending,row,'name');pending=null;}
+                else pending=row;
             }
+            if(pending)add(pending,undefined,locks.get(pending.line)?.role);
         });
         return groups;
     }
 
     function groupData() {
         return pairs().map(p => ({
-            name: p.code || p.role === 'name' ? p.name.text.trim() : '',
+            name: p.code || p.role === 'name' ? p.name.text.trim() : '代码（第 '+(p.name.line+1)+' 行）',
             code: [p.code ? p.code.text : p.role === 'code' ? p.name.text : '', p.settings.extra].filter(s => s && s.trim()).join('\n'),
             enabled: !!p.settings.enabled, directives: p.settings.directives || ''
         }));
@@ -53,15 +98,20 @@
     function snapshot() {
         const settings = {};
         Object.entries(meta).forEach(([key, value]) => settings[key] = {...value, open:false});
-        return {source: source.value, meta:settings, gap:$('gapThreshold').value, orphan:$('orphanDefault').value};
+        return {source: source.value, meta:settings, gap:$('gapThreshold').value, orphan:$('orphanDefault').value, folded};
     }
     function restore(state) {
         source.value = state.source;
         meta = state.meta || {};
-        $('gapThreshold').value = state.gap || '3';
+        $('gapThreshold').value = state.gap || '1';
         $('orphanDefault').value = state.orphan || 'name';
         // Older drafts assigned an unused name role to every group.
         if (!state.orphan) Object.values(meta).forEach(m=>delete m.role);
+        // Older locks did not retain physical-line roles across pairing changes.
+        pairs(lines(),true).forEach(p=>{
+            if(p.settings.locked && !p.settings.lockRows)setPairLock(p,true);
+        });
+        folded=!!state.folded;
         previous = lines();
         render();
         validate();
@@ -77,7 +127,7 @@
     function rowMarkup(line, text, item) {
         if (!item) return `<div class="right-row blank" data-line="${line}"><span>${line+1}</span></div>`;
         const {pair, index, isName, isFirst} = item, settings = pair.settings;
-        const state = validity(index), locked = !!settings.locked;
+        const state = validity(index), locked = pairLocked(pair), rowLocked=lockMap().has(line);
         const count = settings.extra && settings.extra.trim() ? settings.extra.trim().split('\n').length : 0;
         const actions = isFirst ? `
             <span class="validity ${state.error ? 'invalid' : state.valid ? 'valid' : ''}" title="${escape(state.error || '')}">${state.text}</span>
@@ -86,38 +136,48 @@
             <label><input type="checkbox" data-enable="${pair.name.line}" ${settings.enabled ? 'checked' : ''} ${state.error ? 'disabled' : ''}>启用</label>
             <label><input type="checkbox" data-lock="${pair.name.line}" ${locked ? 'checked' : ''}>锁定</label>
             <button data-delete="${pair.name.line}" aria-label="删除金手指">删除</button>` : '';
-        return `<div class="right-row ${isName ? 'name' : 'code'} ${locked ? 'locked' : ''}" data-line="${line}">
+        return `<div class="right-row ${isName ? 'name' : 'code'} ${rowLocked ? 'locked' : ''}" data-line="${line}">
             <span class="line-no">${line+1}</span><span class="role">${isName ? '名称' : '代码'}</span>
-            <input data-edit="${line}" value="${escape(text)}" ${locked ? 'readonly' : ''} aria-label="第${line+1}行${isName ? '名称' : '代码'}">
+            <input data-edit="${line}" value="${escape(text)}" ${rowLocked ? 'readonly' : ''} aria-label="第${line+1}行${isName ? '名称' : '代码'}">
             <span class="actions">${actions}</span></div>`;
     }
 
-    function render() {
+    function render(keepFoldedInput = false) {
         const all = lines(), groups = pairs(), map = {};
         groups.forEach((pair, index) => {
             map[pair.name.line] = {pair,index,isFirst:true,isName:!!pair.code || pair.role==='name'};
             if (pair.code) map[pair.code.line] = {pair,index,isFirst:false,isName:false};
         });
-        rows.innerHTML = all.map((text, line) => {
+        // Keep the active folded edit in place even while its text is temporarily empty.
+        const editingFolded=keepFoldedInput && folded && foldedSource.contains(document.activeElement);
+        visibleLines=editingFolded ? [...foldedSource.children].map(row=>Number(row.dataset.foldLine))
+            : all.map((_,line)=>line).filter(line=>!folded || (all[line].trim() && !(map[line] && !map[line].isFirst)));
+        rows.innerHTML = visibleLines.map(line => {
+            const text=all[line];
             const item = map[line];
             let html = rowMarkup(line, text, item);
             if (item && item.isFirst && item.pair.settings.open) {
-                const {pair} = item, m = pair.settings;
-                html += `<div class="extra"><label>格式 <select data-format="${pair.name.line}" ${m.locked ? 'disabled' : ''}>
+                const {pair} = item, m = pair.settings, locked=pairLocked(pair);
+                html += `<div class="extra"><label>格式 <select data-format="${pair.name.line}" ${locked ? 'disabled' : ''}>
                     <option value="">自动识别</option>${['GSAv1','GSAv1 raw','PARv3','PARv3 raw'].map(f => `<option ${m.directives===f ? 'selected' : ''}>${f}</option>`).join('')}</select></label>
-                    <textarea data-extra="${pair.name.line}" ${m.locked ? 'readonly' : ''} aria-label="附加多行代码" placeholder="完整代码，每行一条，仅在右侧保存">${escape(m.extra)}</textarea></div>`;
+                    <textarea data-extra="${pair.name.line}" ${locked ? 'readonly' : ''} aria-label="附加多行代码" placeholder="完整代码，每行一条，仅在右侧保存">${escape(m.extra)}</textarea></div>`;
             }
             return html;
         }).join('');
-        const protectedLines = new Set();
-        groups.filter(p => p.settings.locked).forEach(p => {
-            for (let n=p.name.line;n<=(p.code ? p.code.line : p.name.line);n++) protectedLines.add(n);
-        });
-        $('gutter').innerHTML = all.map((_,i) => `<div class="${protectedLines.has(i) ? 'locked-line' : ''}">${protectedLines.has(i) ? '🔒' : i+1}</div>`).join('');
+        const protectedLines = lockMap();
+        $('gutter').innerHTML = visibleLines.map(i => `<div class="${protectedLines.has(i) ? 'locked-line' : ''}">${protectedLines.has(i) ? '🔒' : i+1}</div>`).join('');
+        if (!keepFoldedInput) {
+            const scroll=foldedSource.scrollTop;
+            foldedSource.innerHTML=folded ? visibleLines.map(line=>`<div class="folded-line" data-fold-line="${line}"><div class="folded-mark" aria-hidden="true"><div></div></div><input data-fold-edit="${line}" value="${escape(all[line])}" ${protectedLines.has(line)?'readonly':''} aria-label="第${line+1}行${map[line]?.isName?'名称':'代码'}"></div>`).join('') : '';
+            foldedSource.scrollTop=scroll;
+        }
+        source.hidden=folded;foldedSource.hidden=!folded;
+        $('searchHighlight').hidden=folded;
+        $('fold').textContent=folded?'展开空行和代码':'折叠空行和代码';
+        $('fold').setAttribute('aria-pressed',String(folded));
         $('pairCount').textContent = groups.length;
-        $('gapThreshold').disabled = groups.some(p => p.settings.locked);
-        $('orphanDefault').disabled = groups.some(p => p.settings.locked);
         previous = all.slice();
+        $('gutter').style.transform = `translateY(${-leftView().scrollTop}px)`;
         paintSearch();
     }
 
@@ -139,7 +199,7 @@
         verified = signature(); errors = result;
         // Do not replace an input while the user is typing in it.
         const active = document.activeElement;
-        if (active && rows.contains(active)) {
+        if (active && (rows.contains(active) || foldedSource.contains(active))) {
             pairs().forEach((p,i) => {
                 const row=rows.querySelector(`[data-line="${p.name.line}"]`);
                 const badge=row && row.querySelector('.validity');
@@ -154,14 +214,31 @@
         } else render();
     };
 
-    function sync(from,to) {
-        $('gutter').style.transform = `translateY(${-source.scrollTop}px)`;
+    function leftView() {return folded?foldedSource:source;}
+    function sync(fromRight) {
+        const left=leftView();
+        $('gutter').style.transform = `translateY(${-left.scrollTop}px)`;
         paintSearch();
         if (syncing || !$('syncScroll').checked) return;
-        syncing=true; to.scrollTop=from.scrollTop; syncing=false;
+        syncing=true;
+        if(fromRight) {
+            const candidates=[...rows.querySelectorAll('.right-row')];
+            const first=candidates.find(row=>row.offsetTop-rows.offsetTop+28>right.scrollTop);
+            if(first) {
+                const line=Number(first.dataset.line), index=folded?visibleLines.indexOf(line):line;
+                left.scrollTop=Math.max(0,index)*28+Math.max(0,right.scrollTop-(first.offsetTop-rows.offsetTop));
+            }
+        } else {
+            const index=Math.floor(left.scrollTop/28), line=folded?visibleLines[index]:index;
+            const row=rows.querySelector(`[data-line="${line}"]`);
+            if(row)right.scrollTop=row.offsetTop-rows.offsetTop+(left.scrollTop%28);
+        }
+        syncing=false;
+        $('gutter').style.transform = `translateY(${-left.scrollTop}px)`;paintSearch();
     }
-    source.addEventListener('scroll',()=>sync(source,right));
-    right.addEventListener('scroll',()=>sync(right,source));
+    source.addEventListener('scroll',()=>{if(!folded)sync(false);});
+    foldedSource.addEventListener('scroll',()=>{if(folded)sync(false);});
+    right.addEventListener('scroll',()=>sync(true));
 
     function crossesLock(oldText, newText) {
         let start=0, tail=0;
@@ -170,9 +247,12 @@
         const end=oldText.length-tail, inserted=newText.slice(start,newText.length-tail);
         const oldLines=oldText.split('\n');
         let offsets=[0];oldLines.forEach(text=>offsets.push(offsets[offsets.length-1]+text.length+1));
-        return pairs(oldLines).some(p=>{
-            if (!p.settings.locked) return false;
-            const begin=offsets[p.name.line], finish=offsets[(p.code ? p.code.line : p.name.line)+1]-1;
+        return Object.entries(meta).some(([anchor,settings])=>{
+            if (!settings.locked) return false;
+            const locked=Object.keys(settings.lockRows || {}).map(Number);
+            if(!locked.length)return false;
+            const first=Number(anchor)+Math.min(...locked), last=Number(anchor)+Math.max(...locked);
+            const begin=offsets[first], finish=offsets[last+1]-1;
             if (start===end) {
                 if (start===begin && inserted.endsWith('\n')) return false;
                 if (start===finish && inserted.startsWith('\n')) return false;
@@ -185,7 +265,7 @@
 
     function sourceState() {
         return {text:source.value, meta:{...meta}, start:source.selectionStart, end:source.selectionEnd,
-            direction:source.selectionDirection, top:source.scrollTop, left:source.scrollLeft};
+            direction:source.selectionDirection, top:source.scrollTop, left:source.scrollLeft, foldTop:foldedSource.scrollTop};
     }
     function historyButtons() {
         $('undo').disabled=!undoStack.length;
@@ -219,17 +299,29 @@
         source.value=state.text;meta={...state.meta};
         source.setSelectionRange(state.start,state.end,state.direction);
         source.scrollTop=state.top;source.scrollLeft=state.left;
-        clearSearch();render();validate();accepted=sourceState();beforeInput=null;
+        clearSearch();render();foldedSource.scrollTop=state.foldTop || 0;validate();accepted=sourceState();beforeInput=null;
         historyButtons();notice(forward?'已前进一步。':'已撤销左侧修改。');
     }
     function paintSearch() {
         const marker=$('searchMark');
         marker.hidden=searchPosition<0 || !searchLength;
-        $('gutter').querySelectorAll('.matched-line').forEach(n=>n.classList.remove('matched-line'));
-        if (marker.hidden) return;
-        const line=source.value.slice(0,searchPosition).split('\n').length-1;
-        marker.style.top=(line*28-source.scrollTop)+'px';
-        const gutterLine=$('gutter').children[line];if(gutterLine)gutterLine.classList.add('matched-line');
+        if(marker.hidden) {
+            marker.textContent='';
+            foldedSource.querySelectorAll('.folded-mark mark').forEach(mark=>mark.parentElement.textContent='');
+            return;
+        }
+        const highlighted=(text,offset=0)=>{
+            const start=Math.max(0,searchPosition-offset), end=Math.min(text.length,searchPosition+searchLength-offset);
+            return marker.hidden || end<=start ? escape(text) : escape(text.slice(0,start))+'<mark>'+escape(text.slice(start,end))+'</mark>'+escape(text.slice(end));
+        };
+        marker.innerHTML=marker.hidden?'':highlighted(source.value)+'\n';
+        marker.style.transform=`translate(${-source.scrollLeft}px,${-source.scrollTop}px)`;
+        const all=lines(), offsets=[0];all.forEach(text=>offsets.push(offsets[offsets.length-1]+text.length+1));
+        foldedSource.querySelectorAll('[data-fold-line]').forEach(row=>{
+            const line=Number(row.dataset.foldLine), mirror=row.querySelector('.folded-mark div'), input=row.querySelector('input');
+            mirror.innerHTML=marker.hidden?'':highlighted(all[line] || '',offsets[line]);
+            mirror.style.transform=`translateX(${-input.scrollLeft}px)`;
+        });
     }
     function clearSearch() {
         searchPosition=-1;searchLength=0;paintSearch();
@@ -246,6 +338,27 @@
             event.preventDefault();moveHistory(event.key.toLowerCase()==='y' || event.shiftKey);
         }
     });
+    foldedSource.addEventListener('beforeinput',event=>{
+        const input=event.target;if(input.dataset.foldEdit===undefined)return;
+        if(event.inputType==='historyUndo' || event.inputType==='historyRedo') {
+            event.preventDefault();moveHistory(event.inputType==='historyRedo');return;
+        }
+        const line=Number(input.dataset.foldEdit), offset=lines().slice(0,line).reduce((n,text)=>n+text.length+1,0);
+        source.setSelectionRange(offset+input.selectionStart,offset+input.selectionEnd);
+        beforeInput=sourceState();
+    });
+    foldedSource.addEventListener('input',event=>{
+        const input=event.target;if(input.dataset.foldEdit===undefined || input.readOnly)return;
+        const line=Number(input.dataset.foldEdit), all=lines(), before=beforeInput || sourceState();
+        beforeInput=null;all[line]=input.value;
+        const next=all.join('\n');
+        if(crossesLock(source.value,next)){input.value=lines()[line];notice('该行已锁定。');return;}
+        source.value=next;previous=all;
+        const offset=all.slice(0,line).reduce((n,text)=>n+text.length+1,0);
+        source.setSelectionRange(offset+input.selectionStart,offset+input.selectionEnd);
+        clearSearch();validate();render(true);recordEdit(before,'fold-'+line,event.inputType || 'edit');
+    });
+    foldedSource.addEventListener('scroll',paintSearch,true);
     source.addEventListener('input',event=>{
         const old=previous.join('\n'), next=lines();
         const proposed=source.value;
@@ -281,6 +394,9 @@
         if(t.dataset.edit!==undefined) {
             const before=sourceState();
             const all=lines();all[Number(t.dataset.edit)]=t.value;source.value=all.join('\n');previous=all;
+            foldedSource.querySelectorAll('[data-fold-edit]').forEach(input=>{
+                if(input!==document.activeElement)input.value=all[Number(input.dataset.foldEdit)] || '';
+            });
             clearSearch();recordEdit(before,'right-'+t.dataset.edit,event.inputType || 'edit');
         } else if(t.dataset.extra!==undefined) meta[t.dataset.extra].extra=t.value;
         else return;
@@ -289,7 +405,10 @@
     rows.addEventListener('change',event=>{
         const t=event.target;
         if(t.dataset.enable!==undefined) meta[t.dataset.enable].enabled=t.checked;
-        if(t.dataset.lock!==undefined) {meta[t.dataset.lock].locked=t.checked;render();}
+        if(t.dataset.lock!==undefined) {
+            const pair=pairs().find(p=>p.name.line===Number(t.dataset.lock));
+            if(pair)setPairLock(pair,t.checked);render();
+        }
         if(t.dataset.format!==undefined) {meta[t.dataset.format].directives=t.value;validate();}
     });
     rows.addEventListener('click',event=>{
@@ -298,12 +417,12 @@
         if(t.dataset.expand!==undefined) {meta[t.dataset.expand].open=!meta[t.dataset.expand].open;render();return;}
         if(t.dataset.role!==undefined) {
             const p=pairs().find(p=>p.name.line===Number(t.dataset.role));
-            if (!p || p.code || p.settings.locked) return;
+            if (!p || p.code || pairLocked(p)) return;
             p.settings.role=p.role==='name'?'code':'name';render();validate();return;
         }
         if(t.dataset.swap!==undefined) {
             const p=pairs().find(p=>p.name.line===Number(t.dataset.swap));
-            if(!p || !p.code || p.settings.locked)return;
+            if(!p || !p.code || pairLocked(p))return;
             const before=sourceState();
             const all=lines();[all[p.name.line],all[p.code.line]]=[all[p.code.line],all[p.name.line]];
             source.value=all.join('\n');clearSearch();validate();render();recordEdit(before,'swap','swap');
@@ -344,8 +463,21 @@
         const remove=new Set([pair.name.line]);if(pair.code)remove.add(pair.code.line);
         const oldLines=lines(), moved={};
         Object.entries(meta).forEach(([key,value])=>{
-            const n=Number(key);if(remove.has(n))return;
-            moved[n-[...remove].filter(r=>r<n).length]=value;
+            const n=Number(key), translate=line=>line-[...remove].filter(r=>r<line).length;
+            let surviving=value.locked ? Object.entries(value.lockRows || {}).map(([offset,role])=>({line:n+Number(offset),role})).filter(row=>!remove.has(row.line)) : [];
+            const occupied=surviving.filter(row=>row.role);
+            surviving=occupied.length ? surviving.filter(row=>row.line>=occupied[0].line && row.line<=occupied[occupied.length-1].line) : [];
+            if(remove.has(n) && !surviving.length)return;
+            const anchor=translate(remove.has(n) ? surviving[0].line : n);
+            if(value.locked) {
+                value.locked=surviving.length>0;
+                value.lockRows=Object.fromEntries(surviving.map(row=>[translate(row.line)-anchor,row.role]));
+            }
+            // Keep surviving pinned rows even when a changed threshold split the old group.
+            const existing=moved[anchor];
+            if(existing && existing.locked) {
+                existing.lockRows={...value.lockRows,...existing.lockRows};
+            } else moved[anchor]=value;
         });
         source.value=oldLines.filter((_,i)=>!remove.has(i)).join('\n');meta=moved;
         $('deleteDialog').hidden=true;render();
@@ -357,17 +489,23 @@
     $('undo').onclick=()=>moveHistory(false);
     $('redo').onclick=()=>moveHistory(true);
     ['undo','redo'].forEach(id=>$(id).onmousedown=event=>event.preventDefault());
+    $('fold').onclick=()=>{
+        const line=folded ? visibleLines[Math.floor(foldedSource.scrollTop/28)] : Math.floor(source.scrollTop/28);
+        folded=!folded;render();
+        const index=folded ? Math.max(0,visibleLines.findIndex(n=>n>=line)) : (line || 0);
+        leftView().scrollTop=index*28;sync(false);
+    };
     $('lockValid').onclick=()=>{
         if(verified!==signature()) {notice('正在验证，请稍候再试。');validate();return;}
-        pairs().forEach((p,i)=>{if(!errors[i])p.settings.locked=true;});render();notice('已锁定所有有效金手指。');
+        pairs().forEach((p,i)=>{if(!errors[i] && !pairLocked(p))setPairLock(p,true);});render();notice('已锁定所有有效金手指。');
     };
     $('add').onclick=()=>{
+        if(folded){folded=false;render();}
         beforeInput=sourceState();source.value+=(source.value?'\n\n':'')+'新金手指\n';
         source.focus();source.setSelectionRange(source.value.length,source.value.length);
         source.dispatchEvent(new InputEvent('input',{inputType:'insertFromPaste'}));
     };
     $('gapThreshold').onchange=()=>{
-        if(pairs().some(p=>p.settings.locked)) { $('gapThreshold').value=JSON.parse(initial||'{}').gap||'3';notice('请先解锁后调整配对。');return; }
         clearSearch();render();validate();resetHistory();
     };
     $('orphanDefault').onchange=()=>{clearSearch();render();validate();resetHistory();};
@@ -379,12 +517,21 @@
         if(found<0) {notice('没有匹配内容。');return;}
         searchPosition=found;searchLength=query.length;source.setSelectionRange(found,found+query.length);
         const line=source.value.slice(0,found).split('\n').length-1;
-        source.scrollTop=line*28;right.scrollTop=line*28;
+        if(folded && !visibleLines.includes(line)){folded=false;render();}
+        leftView().scrollTop=(folded?visibleLines.indexOf(line):line)*28;
         const row=rows.querySelector(`[data-line="${line}"]`);
         rows.querySelectorAll('.match').forEach(r=>r.classList.remove('match'));
         if(row){row.classList.add('match');right.scrollTop=row.offsetTop-rows.offsetTop;}
         paintSearch();
-        notice('已定位第 '+(line+1)+' 行。');
+        const input=folded ? foldedSource.querySelector(`[data-fold-edit="${line}"]`) : source;
+        const mark=folded ? input?.parentElement.querySelector('mark') : $('searchMark').querySelector('mark');
+        if(input && mark) {
+            const hit=mark.getBoundingClientRect(), viewport=input.getBoundingClientRect();
+            if(hit.right>viewport.right-12)input.scrollLeft+=hit.right-viewport.right+12;
+            else if(hit.left<viewport.left+7)input.scrollLeft=Math.max(0,input.scrollLeft+hit.left-viewport.left-7);
+            paintSearch();
+        }
+        notice('已定位第 '+(line+1)+' 行第 '+(found-source.value.lastIndexOf('\n',found-1))+' 个字符。');
     };
     window.initializeCheats=data=>{
         if(data.draft)restore(data.draft);
