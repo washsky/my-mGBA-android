@@ -40,6 +40,19 @@ char* mAndroidCheatList(struct mCore* core) {
         struct mCheatSet* s=*mCheatSetsGetPointer(&d->cheats,i);
         if(i)vf->write(vf,",",1);
         char b[128];int n=snprintf(b,sizeof(b),"{\"id\":%zu,\"enabled\":%s,\"name\":",i,s->enabled?"true":"false");vf->write(vf,b,n);jsonString(vf,s->name);
+        struct StringList directives;
+        StringListInit(&directives, 4);
+        s->dumpDirectives(s, &directives);
+        vf->write(vf, ",\"directives\":", 14);
+        char format[128] = {0};
+        for (size_t j = 0; j < StringListSize(&directives); ++j) {
+            const char* directive = *StringListGetPointer(&directives, j);
+            size_t used = strlen(format);
+            snprintf(format + used, sizeof(format) - used, "%s%s", j ? "\n" : "", directive);
+            free((void*) directive);
+        }
+        StringListDeinit(&directives);
+        jsonString(vf, format);
         vf->write(vf,",\"code\":",8);
         struct VFile* lines=VFileMemChunk(NULL,0);
         for(size_t j=0;j<StringListSize(&s->lines);++j){const char* l=*StringListGetPointer(&s->lines,j);if(j)lines->write(lines,"\n",1);lines->write(lines,l,strlen(l));}
@@ -69,8 +82,11 @@ static bool parseManual(struct mCore* core,struct mCheatDevice* d,int index,int 
     struct mCheatSet* s=d->createSet(d,name);
     if(index>0)s->copyProperties(s,*mCheatSetsGetPointer(&d->cheats,index-1));
     if(type==-1 && index>=0){struct StringList directives;StringListInit(&directives,4);(*mCheatSetsGetPointer(&d->cheats,index))->dumpDirectives(*mCheatSetsGetPointer(&d->cheats,index),&directives);s->parseDirectives(s,&directives);for(size_t i=0;i<StringListSize(&directives);++i)free(*StringListGetPointer(&directives,i));StringListDeinit(&directives);}
-    char* input=strdup(code);char* save=NULL;unsigned line=0,valid=0;bool ok=true;
-    for(char* p=strtok_r(input,"\n",&save);p;p=strtok_r(NULL,"\n",&save)){
+    char* input = strdup(code);
+    if (!input) { mCheatSetDeinit(s); snprintf(error,cap,"内存不足"); return false; }
+    unsigned line=0,valid=0;bool ok=true;
+    char* remaining = input;
+    for (char* p; (p = strsep(&remaining, "\n")) != NULL;) {
         ++line;while(isspace((unsigned char)*p))++p;rtrim(p);if(!*p || *p=='#' || *p==';')continue;
         if(strlen(p)>500 || !syntax(p) || !mCheatAddLine(s,p,type<0?0:type)){snprintf(error,cap,"第 %u 行无法识别，请核对代码格式和完整内容",line);ok=false;break;}
         if(++valid>512){snprintf(error,cap,"单组代码最多 512 行");ok=false;break;}
@@ -82,6 +98,28 @@ static bool parseManual(struct mCore* core,struct mCheatDevice* d,int index,int 
     if(index<0)mCheatAddSet(d,s);else{struct mCheatSet* old=*mCheatSetsGetPointer(&d->cheats,index);*mCheatSetsGetPointer(&d->cheats,index)=s;mCheatSetDeinit(old);}
     return true;
 }
+bool mAndroidCheatValidate(struct mCore* core, const char* code, const char* directives, char* error, size_t capacity) {
+    struct mCheatDevice* device = create(core);
+    if (!device) { snprintf(error,capacity,"内存不足"); return false; }
+    struct mCheatSet* seed = device->createSet(device,"验证");
+    if (!seed) { mCheatDeviceDestroy(device); return false; }
+    struct StringList formats;
+    StringListInit(&formats,4);
+    char* copy = strdup(directives ? directives : "");
+    if (!copy) { mCheatSetDeinit(seed); mCheatDeviceDestroy(device); return false; }
+    char* rest = copy;
+    for (char* line; (line = strsep(&rest,"\n")) != NULL;) {
+        if (*line) *StringListAppend(&formats) = line;
+    }
+    seed->parseDirectives(seed,&formats);
+    StringListDeinit(&formats);
+    free(copy);
+    mCheatAddSet(device,seed);
+    bool ok = parseManual(core,device,0,-1,false,"验证",code,error,capacity);
+    mCheatDeviceDestroy(device);
+    return ok;
+}
+
 static bool importFile(struct mCore* core,struct mCheatDevice* d,const char* path,bool replace,char* error,size_t cap) {
     struct VFile* vf=VFileOpen(path,O_RDONLY);ssize_t size=vf?vf->size(vf):0;
     if(!vf || size<=0 || size>MAX_TEXT){if(vf)vf->close(vf);snprintf(error,cap,"文件不可读、为空或超过 256 KiB");return false;}
@@ -125,25 +163,32 @@ static bool writeExclusive(const char* path,const void* bytes,size_t size) {
     while(offset<size){ssize_t n=write(fd,(const char*)bytes+offset,size-offset);if(n<0 && errno==EINTR)continue;if(n<=0){ok=false;break;}offset+=n;}
     if(ok)ok=fsync(fd)==0;if(close(fd))ok=false;if(!ok)unlink(path);return ok;
 }
-static bool saveCandidate(struct mCore* core,struct mCheatDevice* old,struct mCheatDevice* next,char* error,size_t cap) {
+static bool saveCandidate(struct mCore* core,struct mCheatDevice* old,struct mCheatDevice* next,unsigned backups,char* error,size_t cap) {
     char dir[4096]={0},path[4096]={0},temporary[4096]={0},backup[4096]={0};
     if(core->opts.cheatsPath && *core->opts.cheatsPath){char config[4096];mCoreConfigDirectory(config,sizeof(config));makeAbsolute(core->opts.cheatsPath,config,dir);}
     else{snprintf(dir,sizeof(dir),"%s",mAndroidGamePath());char* slash=strrchr(dir,'/');if(!slash)return false;*slash=0;}
     if(snprintf(path,sizeof(path),"%s/%s.cheats",dir,core->dirs.baseName)>=(int)sizeof(path))return false;
-    char* oldBytes=NULL,*nextBytes=NULL;size_t oldSize=0,nextSize=0;bool ok=serialize(old,&oldBytes,&oldSize) && serialize(next,&nextBytes,&nextSize);
+    char* oldBytes=NULL,*nextBytes=NULL;size_t oldSize=0,nextSize=0;
+    bool ok=serialize(next,&nextBytes,&nextSize);
+    if (ok && (backups & ANDROID_BACKUP_CHEATS)) ok=serialize(old,&oldBytes,&oldSize);
     if(nextSize>MAX_TEXT){free(oldBytes);free(nextBytes);snprintf(error,cap,"金手指总大小超过 256 KiB，未保存");return false;}
     static unsigned sequence;unsigned seq=++sequence;Uint64 stamp=SDL_GetTicks64();
-    if(ok)ok=mAndroidGameDirectory(core,"Backups","mgba-backups",dir,sizeof(dir));
-    snprintf(backup,sizeof(backup),"%s/cheats-before-%lld-%d-%llu-%u.cheats",dir,(long long)time(NULL),getpid(),(unsigned long long)stamp,seq);
-    if(ok)ok=writeExclusive(backup,oldBytes,oldSize);
-    // Also preserve game progress before any new code can affect memory.
-    if(ok)ok=mAndroidBackupState(core,"before-cheats",backup,sizeof(backup));
+    if (ok && (backups & ANDROID_BACKUP_CHEATS)) {
+        ok = mAndroidGameDirectory(core,"Backups","mgba-backups",dir,sizeof(dir))
+            && snprintf(backup,sizeof(backup),"%s/cheats-before-%lld-%d-%llu-%u.cheats",dir,
+                (long long)time(NULL),getpid(),(unsigned long long)stamp,seq) < (int) sizeof(backup)
+            && writeExclusive(backup,oldBytes,oldSize);
+    }
+    if (ok && (backups & ANDROID_BACKUP_PROGRESS)) {
+        char statePath[4096];
+        ok = mAndroidBackupState(core,"before-cheats",statePath,sizeof(statePath));
+    }
     snprintf(temporary,sizeof(temporary),"%s.pending-%d-%llu-%u",path,getpid(),(unsigned long long)stamp,seq);
     if(ok)ok=writeExclusive(temporary,nextBytes,nextSize);
     if(ok && rename(temporary,path)){unlink(temporary);ok=false;}
-    free(oldBytes);free(nextBytes);if(!ok)snprintf(error,cap,"保存或回退备份失败，金手指未改变；请检查保存路径和空间");return ok;
+    free(oldBytes);free(nextBytes);if(!ok)snprintf(error,cap,"保存金手指或所选备份失败，金手指未改变；请检查存储空间");return ok;
 }
-bool mAndroidCheatChange(struct mCore* core,int action,int index,int type,bool enabled,const char* name,const char* text,char* error,size_t cap) {
+bool mAndroidCheatChange(struct mCore* core,int action,int index,int type,bool enabled,const char* name,const char* text,unsigned backups,char* error,size_t cap) {
     struct mCheatDevice* live=core->cheatDevice(core);if(!live){snprintf(error,cap,"当前核心不支持金手指");return false;}
     size_t count=mCheatSetsSize(&live->cheats);
     if((action==1 && (index< -1 || index>=(int)count)) || ((action==2 || action==3) && (index<0 || index>=(int)count))){snprintf(error,cap,"列表已变化，请重新打开金手指页面");return false;}
@@ -156,7 +201,7 @@ bool mAndroidCheatChange(struct mCore* core,int action,int index,int type,bool e
     else if(action==5)ok=importFile(core,d,text,index==1,error,cap);
     else if(action==7)mCheatDeviceClear(d);
     else {snprintf(error,cap,"未知的金手指操作");ok=false;}
-    if(ok)ok=saveCandidate(core,live,d,error,cap);
+    if(ok)ok=saveCandidate(core,live,d,backups,error,cap);
     if(ok){
         while(mCheatSetsSize(&live->cheats)){struct mCheatSet* s=*mCheatSetsGetPointer(&live->cheats,0);s->enabled=false;mCheatRefresh(live,s);mCheatRemoveSet(live,s);mCheatSetDeinit(s);}
         while(mCheatSetsSize(&d->cheats)){struct mCheatSet* s=*mCheatSetsGetPointer(&d->cheats,0);mCheatSetsShift(&d->cheats,0,1);mCheatAddSet(live,s);}

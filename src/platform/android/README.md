@@ -8,11 +8,12 @@
 - 游戏库按 ROM 的 SHA-256 区分版本。默认将同一游戏的存档、快照和备份归在独立目录下。
 - 游戏中打开「存档快照」可保存进度和画面、预览、重命名或导出。原有 1–9 号槽位位于「旧版存档位」。
 - GBA Wi‑Fi 联机可在兼容游戏中模拟联机线。两台设备要使用相同协议版本。客机视频帧率随网络状况调整，当前没有客机音频，GB 和 GBC 暂不支持 Wi‑Fi 联机。
+- 游戏菜单的「工具 → 调试与 Lua」提供寄存器、十六进制内存查看和单步执行。Lua 可通过系统文件选择器运行，也可先试内置的帧计数示例。脚本接口限于 emu:read8/read16/read32、emu:currentFrame、callbacks:add("frame", …) 和 console:log；当前未接入 GDB。
 - 卸载或清除应用数据前，将进度导出到 Download 等公共目录。详见[存档使用说明](存档使用说明.md)和[金手指与联机说明](金手指与联机说明.md)。
 
 ## 从源码构建
 
-使用 JDK 17、Gradle 8.7、Android SDK Platform 34 和 Build Tools 34.0.0、NDK 26.3.11579264、CMake 3.22.1。安装 SDK 组件后，把 `ANDROID_HOME` 指向 SDK 安装目录，并确保 `java` 和 `gradle` 可用。
+首次构建时 CMake 会下载固定版本的 Lua 5.4.9，并校验 SHA-256。使用 JDK 17、Gradle 8.7、Android SDK Platform 34 和 Build Tools 34.0.0、NDK 26.3.11579264、CMake 3.22.1。安装 SDK 组件后，把 `ANDROID_HOME` 指向 SDK 安装目录，并确保 `java` 和 `gradle` 可用。
 
 在仓库根目录运行：
 

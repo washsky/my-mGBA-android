@@ -66,6 +66,7 @@ public final class MGBAMenu {
         Uri source; String name, path; int request;
         boolean temporary;
         File snapshot;
+        boolean snapshotBackup;
         PreparedFile(Uri source, String name, String path, int request) {
             this.source=source; this.name=name; this.path=path; this.request=request;
         }
@@ -77,7 +78,7 @@ public final class MGBAMenu {
     public static boolean isMenuOpen() {
         return menuOpen;
     }
-    static boolean filesBusy(){return importBusy || MGBACheats.isBusy();}
+    static boolean filesBusy(){return importBusy || MGBACheats.isBusy() || MGBADeveloper.isBusy();}
     static void returnToGame(){closeMenu();}
 
     public static boolean nativeMenuAvailable() {
@@ -280,7 +281,7 @@ public final class MGBAMenu {
     static void showSaveManager(Activity activity) {
         if(!nativeIsGameLoaded()) {MGBASettings.saveGuide(activity,()->MGBABrowser.show(activity,MGBABrowser.AUTO));return;}
         new MGBAUi.Builder(activity).setTitle("存档管理")
-            .setItems(new String[]{"导出当前即时进度（.ss，推荐备份）…","导出游戏存档（.sav）…","查看自动备份…","存档使用说明","返回"},(d,i)->{
+            .setItems(new String[]{"导出当前即时进度（.ss，推荐备份）…","导出游戏存档（.sav）…","查看进度备份…","存档使用说明","返回"},(d,i)->{
                 if(i<2)exportCurrent(activity,i==1);
                 else if(i==2){File f=MGBALibrary.backups(activity);MGBABrowser.browseLocal(activity,REQUEST_STATE,f,f);}
                 else if(i==3)MGBASettings.saveGuide(activity,()->showSaveManager(activity));
@@ -333,16 +334,18 @@ public final class MGBAMenu {
                 if (!save && !occupied[index]) {
                     toast(activity,"此存档位为空"); showStateSlots(activity,false,back); return;
                 }
-                Runnable action=()->{
-                    String error=nativeSlotAction(index+1,save);
+                MGBAUi.BackupAction action=flags->{
+                    String error=nativeSlotAction(index+1,save,flags!=0);
                     if(error==null) { toast(activity,save?"已保存到存档位 "+(index+1):"即时存档已加载"); closeMenu(); }
                     else showFileError(activity,error,()->showStateSlots(activity,save,back));
                 };
-                if(save && occupied[index]) new MGBAUi.Builder(activity).setTitle("覆盖存档位 "+(index+1)+"？")
-                    .setMessage("现有即时存档会被替换。").setPositiveButton("保存",(dd,w)->action.run())
+                if(!save) MGBAUi.chooseBackup(activity,"读取即时存档？","将载入存档位 "+(index+1)+"。","读取",false,
+                    action,()->showStateSlots(activity,false,back));
+                else if(occupied[index]) new MGBAUi.Builder(activity).setTitle("覆盖存档位 "+(index+1)+"？")
+                    .setMessage("现有即时存档会被替换。").setPositiveButton("保存",(dd,w)->action.run(0))
                     .setNegativeButton("取消",(dd,w)->showStateSlots(activity,true,back))
                     .setOnCancelListener(dd->showStateSlots(activity,true,back)).show();
-                else action.run();
+                else action.run(0);
             }).setNegativeButton("返回",(d,w)->back.run())
             .setOnCancelListener(d->back.run()).show();
     }
@@ -367,7 +370,7 @@ public final class MGBAMenu {
     private static void showGameBoyAdvance(Activity activity) { MGBASettings.gba(activity); }
 
     private static void showToolsMenu(Activity activity) {
-        String[] items = {"加载补丁文件…", "导入金手指文件…", "清除金手指", "旧版存档位…", "ROM 信息", "加载外部即时存档…", "导入游戏存档（.sav）…", "应用导入目录：即时存档…", "应用导入目录：游戏存档…", "恢复自动备份…", "读取联机恢复副本…", "返回"};
+        String[] items = {"加载补丁文件…", "导入金手指文件…", "清除金手指", "旧版存档位…", "ROM 信息", "加载外部即时存档…", "导入游戏存档（.sav）…", "应用导入目录：即时存档…", "应用导入目录：游戏存档…", "恢复进度备份…", "读取联机恢复副本…", "调试与 Lua…", "返回"};
         new MGBAUi.Builder(activity).setTitle("工具")
             .setItems(items, (d, which) -> {
                 switch (which) {
@@ -390,6 +393,7 @@ public final class MGBAMenu {
                         File current=MGBALibrary.currentFolder();File root = current==null?new File(activity.getFilesDir(), "mgba-network"):new File(current,"Network");
                         showLocalFiles(activity, REQUEST_STATE, root, root); break;
                     }
+                    case 11: MGBADeveloper.show(activity, () -> showToolsMenu(activity)); break;
                     default: showMainMenuDialog(activity); break;
                 }
             })
@@ -432,14 +436,14 @@ public final class MGBAMenu {
             .setItems(new String[]{"创建房间（玩家 1）", "查找附近房间（玩家 2）", "手动输入连接…", "查看上次连接状态", "返回"}, (d, which) -> {
                 if (which == 0) {
                     String code = String.format(Locale.ROOT, "%06d", new SecureRandom().nextInt(1000000));
-                    new MGBAUi.Builder(activity).setTitle("创建局域网房间")
-                        .setMessage("创建后会自动出现在另一台手机的附近房间列表，请保持 mGBA 在前台。\n\n备用 IP：" + localAddress() + "\n备用房间码：" + code + "\n\n请两台手机都安装同一新版，并各自加载 GBA ROM 和进度。主机运行两个同步实例；客机画面目标最高 60 FPS，拥堵时自动降帧以减少延迟，客机暂不播放声音。请使用可信的同一 Wi-Fi；正常断开时会把玩家 2 进度取回客机。")
-                        .setNegativeButton("取消", (dd, w) -> showNetwork(activity))
-                        .setPositiveButton("开始等待", (dd, w) -> {
-                            String error = nativeNetStart(true, "", code);
-                            if (error == null) { MGBALanDiscovery.host(activity,code); closeMenu(); toast(activity, "房间已创建，另一台手机可自动查找"); }
+                    MGBAUi.chooseBackup(activity, "创建局域网房间",
+                        "附近设备可自动查找房间。\n备用 IP：" + localAddress() + "    房间码：" + code
+                            + "\n正常断开可取回玩家 2 的进度。",
+                        "开始等待", false, flags -> {
+                            String error = nativeNetStart(true, "", code, flags != 0);
+                            if (error == null) { MGBALanDiscovery.host(activity,code); closeMenu(); toast(activity, "房间已创建"); }
                             else showNetworkError(activity, error);
-                        }).setOnCancelListener(dd -> showNetwork(activity)).show();
+                        }, () -> showNetwork(activity));
                 } else if (which == 1) MGBALanDiscovery.browse(activity);
                 else if (which == 2) showManualJoin(activity);
                 else if (which == 3) {
@@ -450,14 +454,17 @@ public final class MGBAMenu {
     }
 
     static void joinDiscovered(Activity activity,String address,String code) {
-        String error=nativeNetStart(false,address,code);
-        if(error==null)closeMenu();else showNetworkError(activity,error);
+        MGBAUi.chooseBackup(activity, "加入局域网房间？", "将把当前游戏和进度副本发给主机。",
+            "连接", false, flags -> {
+                String error=nativeNetStart(false,address,code,flags!=0);
+                if(error==null)closeMenu();else showNetworkError(activity,error);
+            }, () -> showNetwork(activity));
     }
     static void showManualJoin(Activity activity) {
         LinearLayout layout=new LinearLayout(activity);layout.setOrientation(LinearLayout.VERTICAL);int pad=MGBAUi.dp(activity,20);layout.setPadding(pad,8,pad,8);
         EditText address=new EditText(MGBAUi.context(activity));address.setHint("主机 IPv4 地址");address.setSingleLine(true);address.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);
         EditText code=new EditText(MGBAUi.context(activity));code.setHint("六位房间码");code.setSingleLine(true);code.setInputType(InputType.TYPE_CLASS_NUMBER);
-        TextView explanation=new TextView(activity);explanation.setText("自动发现被路由器屏蔽时可使用备用 IP 和房间码。加入后自动备份，并发送当前游戏与存档副本；客机暂不播放声音。结束时先离开游戏内联机房间，再正常断开取回进度。");
+        TextView explanation=new TextView(activity);explanation.setText("自动发现被路由器屏蔽时可使用备用 IP 和房间码。加入后会发送当前游戏与存档副本；客机暂不播放声音。结束时先离开游戏内联机房间，再正常断开取回进度。");
         layout.addView(address);layout.addView(code);layout.addView(explanation);
         new MGBAUi.Builder(activity).setTitle("手动加入房间").setView(layout)
             .setPositiveButton("连接",(d,w)->joinDiscovered(activity,address.getText().toString().trim(),code.getText().toString().trim()))
@@ -598,6 +605,7 @@ public final class MGBAMenu {
     }
 
     public static boolean onActivityResult(Activity activity, int requestCode, int resultCode, Intent data) {
+        if (MGBADeveloper.onActivityResult(activity, requestCode, resultCode, data)) return true;
         if (MGBABrowser.onResult(activity, requestCode, resultCode, data)) return true;
         if (requestCode < REQUEST_BIOS || requestCode > MGBABrowser.AUTO) return false;
         filePickerPending = false;
@@ -798,14 +806,13 @@ public final class MGBAMenu {
         PreparedFile file = new PreparedFile(Uri.fromFile(rom), name == null ? rom.getName() : name,
             rom.getAbsolutePath(), REQUEST_ROM);
         file.snapshot = snapshot;
-        if (nativeIsGameLoaded()) {
-            new MGBAUi.Builder(activity).setTitle("切换游戏并读取快照？")
-                .setMessage("切换前会备份当前游戏进度。")
-                .setPositiveButton("备份并打开", (d, w) -> openPreparedRom(activity, file, back))
-                .setNegativeButton("取消", (d, w) -> back.run()).setOnCancelListener(d -> back.run()).show();
-        } else {
-            openPreparedRom(activity, file, back);
-        }
+        boolean switching = nativeIsGameLoaded();
+        MGBAUi.chooseBackup(activity, "打开游戏并读取快照？",
+            switching ? "如勾选备份，将保留当前正在玩的进度。" : "将打开此游戏并读取选中的快照。",
+            "打开并读取", false, flags -> {
+                file.snapshotBackup = !switching && flags != 0;
+                openPreparedRom(activity, file, back, switching && flags != 0);
+            }, back, true, switching ? "备份当前游戏进度" : "备份打开游戏后的初始进度");
     }
     static void selectFile(Activity activity, Uri uri, int requested) {
         if (filesBusy()) { toast(activity, "正在读取文件，请稍候"); return; }
@@ -879,34 +886,34 @@ public final class MGBAMenu {
                     .setPositiveButton("选择 ROM",(d,w)->MGBABrowser.show(activity,REQUEST_ROM))
                     .setNegativeButton("取消",(d,w)->{pendingSave=null;showLauncherMenu(activity);})
                     .setOnCancelListener(d->{pendingSave=null;showLauncherMenu(activity);}).show();
-            } else if (file.request == REQUEST_SAVE) {
-                new MGBAUi.Builder(activity).setTitle("导入游戏存档？").setMessage(file.name + "\n\n将替换当前游戏的保存数据并重新启动游戏。替换前会自动备份当前进度。")
-                    .setPositiveButton("备份并导入",(d,w)->applySave(activity,file))
-                    .setNegativeButton("取消",(d,w)->MGBABrowser.show(activity,REQUEST_SAVE))
-                    .setOnCancelListener(d->MGBABrowser.show(activity,REQUEST_SAVE)).show();
-            } else applySave(activity,file);
+            } else {
+                boolean battery = file.request == REQUEST_SAVE;
+                MGBAUi.chooseBackup(activity, battery ? "导入游戏存档？" : "读取外部即时存档？",
+                    file.name + (battery ? "\n将替换游戏存档并重新启动游戏。" : "\n将恢复到此存档的进度。"),
+                    battery ? "导入" : "读取", false, flags -> applySave(activity, file, flags != 0),
+                    () -> MGBABrowser.show(activity,file.request));
+            }
             return;
         }
         if (file.request == REQUEST_ROM) {
-            Runnable open=()->openPreparedRom(activity,file);
-            if (nativeIsGameLoaded()) new MGBAUi.Builder(activity).setTitle("切换游戏？")
-                .setMessage(file.name + "\n\n切换前会自动备份当前游戏进度。").setPositiveButton("备份并打开",(d,w)->open.run())
-                .setNegativeButton("取消",(d,w)->fileManagerBack(activity)).setOnCancelListener(d->fileManagerBack(activity)).show();
-            else open.run();
+            Runnable back = () -> fileManagerBack(activity);
+            if (nativeIsGameLoaded()) {
+                MGBAUi.chooseBackup(activity,"切换游戏？",file.name,"打开",false,
+                    flags -> openPreparedRom(activity,file,back,flags!=0),back);
+            } else {
+                openPreparedRom(activity,file,back,false);
+            }
             return;
         }
         nativeFileSelected(file.request - 7100, file.path);
         toast(activity,"已选择：" + file.name);
         if(file.request <= REQUEST_SGB_BIOS) showBios(activity); else showToolsMenu(activity);
     }
-    private static void openPreparedRom(Activity activity, PreparedFile file) {
-        openPreparedRom(activity, file, () -> fileManagerBack(activity));
-    }
-    private static void openPreparedRom(Activity activity, PreparedFile file, Runnable back) {
+    private static void openPreparedRom(Activity activity, PreparedFile file, Runnable back, boolean keepBackup) {
         importBusy=true;
-        AlertDialog progress=new MGBAUi.Builder(activity).setTitle("正在打开游戏").setMessage("正在保留当前进度…").setCancelable(false).show();
+        AlertDialog progress=new MGBAUi.Builder(activity).setTitle("正在打开游戏").setMessage("正在检查游戏文件…").setCancelable(false).show();
         FILE_IO.execute(()->{
-            String error=nativeIsGameLoaded()?nativeBackupCurrent():null;
+            String error=keepBackup && nativeIsGameLoaded()?nativeBackupCurrent():null;
             MGBAGameLibrary.Plan prepared=null;File battery=null,state=null;
             try{
                 if(error==null){
@@ -915,7 +922,7 @@ public final class MGBAMenu {
                     String active=nativeRomPath();boolean same=active!=null && new File(active).isFile() && MGBAGameLibrary.digest(new File(active)).equals(MGBAGameLibrary.digest(source));
                     if(same)preferred=new File(active);
                     prepared=MGBAGameLibrary.plan(MGBALibrary.root(activity),source,file.name,new File(activity.getFilesDir(),"mgba-imports"),preferred);
-                    if(prepared.existing==null && same){
+                    if(keepBackup && prepared.existing==null && same){
                         String s=nativeExportCurrent(false);if(s!=null && s.startsWith("/"))state=new File(s);
                         if(state==null)throw new java.io.IOException("保留当前进度失败，未迁移游戏");
                         String b=nativeExportCurrent(true);if(b!=null && b.startsWith("/"))battery=new File(b);
@@ -960,19 +967,19 @@ public final class MGBAMenu {
             });
         });
     }
-    private static void applySave(Activity activity, PreparedFile file) {
+    private static void applySave(Activity activity, PreparedFile file, boolean keepBackup) {
         importBusy=true;
-        AlertDialog progress=new MGBAUi.Builder(activity).setTitle("正在加载存档").setMessage("正在自动备份当前进度…").setCancelable(false).show();
+        AlertDialog progress=new MGBAUi.Builder(activity).setTitle("正在加载存档").setMessage("正在检查存档…").setCancelable(false).show();
         FILE_IO.execute(()->{
             String problem=null;
             try{file.path=MGBALibrary.archive(new File(file.path),file.name).getAbsolutePath();}catch(Exception ex){problem=ex.getMessage();}
-            final String error=problem==null?nativeImportSave(file.request==REQUEST_STATE?8:9,file.path):problem;
+            final String error=problem==null?nativeImportSave(file.request==REQUEST_STATE?8:9,file.path,keepBackup):problem;
             activity.runOnUiThread(()->{
                 importBusy=false;progress.dismiss();
                 if(activity.isFinishing() || activity.isDestroyed()) return;
                 if(error==null) {
                     MGBABrowser.remember(activity,file.source,file.name,new File(file.path).length(),file.path,file.request);
-                    toast(activity,"存档已加载，原进度已自动备份");closeMenu();
+                    toast(activity,keepBackup?"存档已加载，原进度已备份":"存档已加载");closeMenu();
                 } else new MGBAUi.Builder(activity).setTitle("存档加载失败").setMessage(error)
                     .setPositiveButton("返回文件管理",(d,w)->MGBABrowser.show(activity,MGBABrowser.AUTO))
                     .setNeutralButton("选择对应游戏",(d,w)->{pendingSave=file;MGBABrowser.show(activity,REQUEST_ROM);})
@@ -1004,7 +1011,7 @@ public final class MGBAMenu {
                 nativePauseGame();
                 menuOpen = true;
                 Runnable back = () -> MGBASnapshots.showCurrent(activity, () -> showMainMenuDialog(activity));
-                if (file.path.equals(nativeRomPath())) MGBASnapshots.load(activity, file.snapshot, back);
+                if (file.path.equals(nativeRomPath())) MGBASnapshots.load(activity, file.snapshot, file.snapshotBackup, back);
                 else showFileError(activity, "当前游戏与快照不匹配", back);
                 return;
             }
@@ -1036,7 +1043,7 @@ public final class MGBAMenu {
         return true;
     }
 
-    static native String nativeSlotAction(int slot, boolean save);
+    static native String nativeSlotAction(int slot, boolean save, boolean keepBackup);
     static native boolean nativeSlotOccupied(int slot);
     static native String nativeBackupCurrent();
     static native String nativeExportCurrent(boolean battery);
@@ -1058,12 +1065,12 @@ public final class MGBAMenu {
     static native void nativeClearOption(String key);
     static native void nativeGameAction(int action, int value);
     static native void nativeFileSelected(int kind, String path);
-    static native String nativeImportSave(int kind, String path);
+    static native String nativeImportSave(int kind, String path, boolean keepBackup);
     static native boolean nativeNetBusy();
     static native boolean nativeNetHosting();
     static native boolean nativeSpeedActive();
     static native String nativeNetStatus();
-    static native String nativeNetStart(boolean host, String address, String code);
+    static native String nativeNetStart(boolean host, String address, String code, boolean keepBackup);
     static native void nativeNetStop();
     static native void nativeCancelRomPicker();
 }

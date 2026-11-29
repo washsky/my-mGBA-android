@@ -45,7 +45,7 @@ static struct {
 	struct mCoreThread* primary;
 	char rom[4096], address[64], code[16], directory[4096], statePath[4096];
 	char status[512];
-	bool host, frameReady, coordinatorReady, primaryLinked, peerLinked, peerStarted, rewind;
+	bool host, keepBackup, frameReady, coordinatorReady, primaryLinked, peerLinked, peerStarted, rewind;
 	unsigned frameNumber;
 	float streamFps, streamKbps, streamRtt;
 	int streamTarget;
@@ -132,10 +132,11 @@ static bool snapshot(struct mCore* core) {
 static void snapshotCommand(struct mCoreThread* thread) {
 	char backup[4096];
 	if (net.snapshotAction == 1) {
-		net.snapshotOK = mAndroidBackupState(thread->core, "before-net", backup, sizeof(backup)) && snapshot(thread->core);
+		net.snapshotOK = (!net.keepBackup || mAndroidBackupState(thread->core, "before-net", backup, sizeof(backup)))
+			&& snapshot(thread->core);
 	} else {
 		char error[256];
-		net.snapshotOK = mAndroidImportSave(thread->core, net.statePath, true, error, sizeof(error));
+		net.snapshotOK = mAndroidImportSave(thread->core, net.statePath, true, false, error, sizeof(error));
 		if (!net.snapshotOK) status("客机进度已下载但加载失败：%s", error);
 	}
 }
@@ -200,7 +201,7 @@ static bool startPeer(void) {
 	if (!net.snapshotOK) return false;
 	mCoreThreadInterrupt(net.primary);
 	char backup[4096];
-	bool ok = mAndroidBackupState(net.primary->core, "before-net-host", backup, sizeof(backup));
+	bool ok = !net.keepBackup || mAndroidBackupState(net.primary->core, "before-net-host", backup, sizeof(backup));
 	if (ok) {
 		net.rewind = net.primary->core->opts.rewindEnable;
 		net.primary->core->opts.rewindEnable = false;
@@ -399,7 +400,7 @@ static void clientConnection(int fd) {
 	void* data = receivePacket(fd, &type, &size, MAX_STATE);
 	bool ok = data && type == ACK; free(data);
 	if (!ok) { status("无法加入：房间码错误或主机拒绝连接"); return; }
-	status("正在备份并发送客机 ROM 和进度…");
+	status("正在发送客机 ROM 和进度…");
 	net.snapshotAction = 1; net.snapshotOK = false;
 	mCoreThreadRunFunction(net.primary, snapshotCommand);
 	ok = net.snapshotOK && uploadFile(fd, net.rom) && sendPacket(fd, STATE, net.snapshot, net.snapshotSize);
@@ -476,7 +477,8 @@ static void clientConnection(int fd) {
 		free(data);
 	}
 clientDone:
-	status(restored ? "已断开，玩家 2 最新进度已取回并加载；原进度备份仍保留" : "连接已断开，未取回最新进度；请保留主机 mgba-network 恢复副本");
+	status(restored ? (net.keepBackup ? "已断开，玩家 2 最新进度已取回；联机前备份仍保留" :
+        "已断开，玩家 2 最新进度已取回并加载") : "连接已断开，未取回最新进度；请保留主机 mgba-network 恢复副本");
 }
 
 static int worker(void* unused) {
@@ -535,13 +537,13 @@ void mAndroidNetInit(struct mCoreThread* thread, const char* rom) {
 	net.primary = thread;
 	snprintf(net.rom, sizeof(net.rom), "%s", rom);
 }
-bool mAndroidNetStart(bool host, const char* address, const char* code) {
+bool mAndroidNetStart(bool host, const char* address, const char* code, bool keepBackup) {
 	if (!net.mutex || !net.primary || net.primary->core->platform(net.primary->core) != mPLATFORM_GBA || SDL_AtomicGet(&net.busy)) return false;
 	if (net.worker) { SDL_WaitThread(net.worker, NULL); net.worker = NULL; }
 	struct in_addr ip;
 	if ((!host && inet_pton(AF_INET, address, &ip) != 1) || strlen(code) != 6) return false;
 	for (int i = 0; i < 6; ++i) if (code[i] < '0' || code[i] > '9') return false;
-	net.host = host; net.frameReady = false; net.frameNumber = 0;
+	net.host = host; net.keepBackup = keepBackup; net.frameReady = false; net.frameNumber = 0;
 	net.streamFps = net.streamKbps = net.streamRtt = 0; net.streamTarget = 60;
 	net.inputRead = net.inputWrite = 0; net.appliedKeys = 0;
 	SDL_AtomicSet(&net.stop, 0); SDL_AtomicSet(&net.force, 0); SDL_AtomicSet(&net.keys, 0); SDL_AtomicSet(&net.transfers, 0); SDL_AtomicSet(&net.fd, -1);

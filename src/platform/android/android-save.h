@@ -10,6 +10,6 @@ bool mAndroidGameDirectory(struct mCore*, const char* folder, const char* legacy
 bool mAndroidBackupState(struct mCore*, const char* tag, char* path, size_t capacity);
 bool mAndroidExportSave(struct mCore*, bool battery, char* path, size_t capacity);
 bool mAndroidWriteSnapshot(struct mCore*, struct VFile*, int flags);
-bool mAndroidReadSnapshot(struct mCore*, struct VFile*, int flags, char* error, size_t capacity);
-bool mAndroidImportSave(struct mCore*, const char* path, bool state, char* error, size_t capacity);
+bool mAndroidReadSnapshot(struct mCore*, struct VFile*, int flags, bool keepBackup, char* error, size_t capacity);
+bool mAndroidImportSave(struct mCore*, const char* path, bool state, bool keepBackup, char* error, size_t capacity);
 #endif

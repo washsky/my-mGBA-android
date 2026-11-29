@@ -89,7 +89,7 @@ bool mAndroidWriteSnapshot(struct mCore* core, struct VFile* output, int flags) 
 	return ok;
 }
 
-static bool _importSave(struct mCore* core, struct VFile* vf, bool state, int flags, char* error, size_t capacity) {
+static bool _importSave(struct mCore* core, struct VFile* vf, bool state, int flags, bool keepBackup, char* error, size_t capacity) {
 	ssize_t size = vf->size(vf);
 	if (size <= 0 || size > (state ? 16 * 1024 * 1024 : 1024 * 1024)) {
 		snprintf(error, capacity, "存档为空或超过大小限制"); return false;
@@ -105,9 +105,20 @@ static bool _importSave(struct mCore* core, struct VFile* vf, bool state, int fl
 			snprintf(error, capacity, "这不是受支持的原始游戏存档；即时存档请使用另一入口"); return false;
 		}
 	}
-	char backup[4096];
-	if (!mAndroidBackupState(core, "before-import", backup, sizeof(backup))) {
-		snprintf(error, capacity, "自动备份失败，未加载存档"); return false;
+	const int rollbackFlags = SAVESTATE_SAVEDATA | SAVESTATE_RTC;
+	struct VFile* previous = VFileMemChunk(NULL, 0);
+	if (!previous || !mCoreSaveStateNamed(core, previous, rollbackFlags)) {
+		if (previous) previous->close(previous);
+		snprintf(error, capacity, "无法准备内存回退，未加载存档");
+		return false;
+	}
+	if (keepBackup) {
+		char backup[4096];
+		if (!mAndroidBackupState(core, "before-import", backup, sizeof(backup))) {
+			previous->close(previous);
+			snprintf(error, capacity, "无法保存所选备份，未加载存档");
+			return false;
+		}
 	}
 	bool ok = false;
 	if (state) {
@@ -121,24 +132,23 @@ static bool _importSave(struct mCore* core, struct VFile* vf, bool state, int fl
 		free(data);
 	}
 	if (!ok) {
-		struct VFile* previous = VFileOpen(backup, O_RDONLY);
-		bool restored = previous && mCoreLoadStateNamed(core, previous, SAVESTATE_SAVEDATA | SAVESTATE_RTC);
-		if (previous) previous->close(previous);
-		snprintf(error, capacity, restored ? "格式不兼容、文件损坏或 ROM 不匹配；已恢复加载前进度" : "加载失败，请从自动备份恢复加载前的进度");
-	} else {
-		SDL_Log("mGBA external save imported; rollback state: %s", backup);
+		previous->seek(previous, 0, SEEK_SET);
+		bool restored = mCoreLoadStateNamed(core, previous, rollbackFlags);
+		snprintf(error, capacity, restored ? "格式不兼容、文件损坏或 ROM 不匹配；已恢复加载前进度" :
+			(keepBackup ? "加载失败，请从已保存的备份恢复" : "加载失败，无法恢复加载前进度"));
 	}
+	previous->close(previous);
 	return ok;
 }
 
-bool mAndroidReadSnapshot(struct mCore* core, struct VFile* vf, int flags, char* error, size_t capacity) {
-	return _importSave(core, vf, true, flags, error, capacity);
+bool mAndroidReadSnapshot(struct mCore* core, struct VFile* vf, int flags, bool keepBackup, char* error, size_t capacity) {
+	return _importSave(core, vf, true, flags, keepBackup, error, capacity);
 }
 
-bool mAndroidImportSave(struct mCore* core, const char* path, bool state, char* error, size_t capacity) {
+bool mAndroidImportSave(struct mCore* core, const char* path, bool state, bool keepBackup, char* error, size_t capacity) {
 	struct VFile* vf = VFileOpen(path, O_RDONLY);
 	if (!vf) { snprintf(error, capacity, "无法打开存档文件"); return false; }
-	bool ok = _importSave(core, vf, state, SAVESTATE_SAVEDATA | SAVESTATE_RTC | SAVESTATE_SCREENSHOT, error, capacity);
+	bool ok = _importSave(core, vf, state, SAVESTATE_SAVEDATA | SAVESTATE_RTC | SAVESTATE_SCREENSHOT, keepBackup, error, capacity);
 	vf->close(vf);
 	return ok;
 }

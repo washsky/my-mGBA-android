@@ -15,10 +15,25 @@ set(SDL_STATIC OFF CACHE BOOL "" FORCE)
 set(SDL_TEST OFF CACHE BOOL "" FORCE)
 add_subdirectory(${SDL2_SRC} sdl2)
 
+# A small, read-only Android Lua host. Pin the source for reproducible APK builds.
+include(FetchContent)
+set(CMAKE_TLS_VERIFY ON)
+FetchContent_Declare(androidlua
+    URL https://www.lua.org/ftp/lua-5.4.9.tar.gz
+    URL_HASH SHA256=2335b6c582a52654f94612bf10d2f4672805d05329aa6568b1d8cd9e5c6fb8e6)
+FetchContent_MakeAvailable(androidlua)
+file(GLOB ANDROID_LUA_SRC CONFIGURE_DEPENDS "${androidlua_SOURCE_DIR}/src/*.c")
+list(FILTER ANDROID_LUA_SRC EXCLUDE REGEX "/(lua|luac)[.]c$")
+add_library(android-lua STATIC ${ANDROID_LUA_SRC})
+target_include_directories(android-lua PUBLIC "${androidlua_SOURCE_DIR}/src")
+set_target_properties(android-lua PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_link_libraries(android-lua PRIVATE m)
+
 add_library(main SHARED
 	${MGBA_ROOT}/src/platform/android/android-main.c
 	${MGBA_ROOT}/src/platform/android/android-save.c
 	${MGBA_ROOT}/src/platform/android/android-cheats.c
+	${MGBA_ROOT}/src/platform/android/android-dev.c
 	${MGBA_ROOT}/src/platform/android/android-net.c
 	${MGBA_ROOT}/src/platform/android/android-ui.c
 	${MGBA_ROOT}/src/platform/sdl/sdl-audio.c
@@ -47,6 +62,7 @@ target_include_directories(main PRIVATE
 
 target_link_libraries(main PRIVATE
 	SDL2::SDL2
+	android-lua
 	mgba
 	log
 	android

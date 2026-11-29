@@ -35,6 +35,38 @@ final class MGBAUi {
             return dialog;
         }
     }
+    interface BackupAction { void run(int flags); }
+
+    static void chooseBackup(Activity activity, String title, String message, String confirm,
+            boolean cheats, BackupAction action, Runnable cancel) {
+        chooseBackup(activity, title, message, confirm, cheats, action, cancel, true, "备份当前游戏进度");
+    }
+
+    static void chooseBackup(Activity activity, String title, String message, String confirm,
+            boolean cheats, BackupAction action, Runnable cancel, boolean progress, String progressLabel) {
+        Context context = context(activity);
+        android.widget.LinearLayout body = new android.widget.LinearLayout(context);
+        body.setOrientation(android.widget.LinearLayout.VERTICAL);
+        int inset = dp(activity, 24);
+        body.setPadding(inset, 0, inset, 0);
+        android.widget.TextView note = new android.widget.TextView(context);
+        note.setText(message);
+        body.addView(note);
+        android.widget.CheckBox state = new android.widget.CheckBox(context);
+        if (progress) {
+            state.setText(progressLabel);
+            body.addView(state);
+        }
+        android.widget.CheckBox codes = new android.widget.CheckBox(context);
+        if (cheats) {
+            codes.setText("备份当前金手指");
+            body.addView(codes);
+        }
+        new Builder(activity).setTitle(title).setView(body)
+            .setPositiveButton(confirm, (d, w) -> action.run((state.isChecked() ? 1 : 0) | (codes.isChecked() ? 2 : 0)))
+            .setNegativeButton("取消", (d, w) -> cancel.run()).setOnCancelListener(d -> cancel.run()).show();
+    }
+
     static void dismissAll() {
         for (Dialog dialog : dialogs.toArray(new Dialog[0])) if (dialog.isShowing()) dialog.dismiss();
         dialogs.clear();

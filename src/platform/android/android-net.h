@@ -4,7 +4,7 @@
 #include <mgba/core/thread.h>
 #include <mgba-util/image.h>
 void mAndroidNetInit(struct mCoreThread*, const char* rom);
-bool mAndroidNetStart(bool host, const char* address, const char* code);
+bool mAndroidNetStart(bool host, const char* address, const char* code, bool keepBackup);
 void mAndroidNetStop(void);
 void mAndroidNetShutdown(void);
 bool mAndroidNetBusy(void);

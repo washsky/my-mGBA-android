@@ -9,6 +9,7 @@
 #include "android-ui.h"
 #include "android-save.h"
 #include "android-cheats.h"
+#include "android-dev.h"
 #include "android-net.h"
 
 #include <mgba/core/core.h>
@@ -95,6 +96,7 @@ struct AndroidCommand {
 	char* payload;
 	char* result;
 	struct VFile* snapshot;
+	unsigned backups;
 };
 
 static struct AndroidCommand _command;
@@ -118,7 +120,13 @@ static void _applySyncPolicy(struct mCoreThread* thread) {
 	mCoreSyncSetVideoSync(&thread->impl->sync, !fast && thread->core->opts.videoSync);
 }
 
+static void _androidDevCleanup(struct mCoreThread* thread) {
+	UNUSED(thread);
+	mAndroidDevStop();
+}
+
 static void _androidFrameCallback(struct mCoreThread* thread) {
+	if (!mAndroidNetBusy()) mAndroidDevFrame();
 	if (_cheatButtonFrames && !--_cheatButtonFrames) mCheatPressButton(thread->core->cheatDevice(thread->core), false);
 	/* Audio callbacks consume blocks, not individual video frames. Spread
 	 * finite-speed emulation over time instead of emitting a burst after each
@@ -274,15 +282,17 @@ static void _runAndroidCommand(struct mCoreThread* thread) {
 			_command.value = mAndroidWriteSnapshot(core, _command.snapshot, _stateFlags(core, true));
 			if (!_command.value) snprintf(_command.error, sizeof(_command.error), "无法保存带截图的快照，请检查存储空间");
 		} else {
-			_command.value = mAndroidReadSnapshot(core, _command.snapshot, _stateFlags(core, false), _command.error, sizeof(_command.error));
+			_command.value = mAndroidReadSnapshot(core, _command.snapshot, _stateFlags(core, false), _command.backups != 0, _command.error, sizeof(_command.error));
 		}
 		break;
 	case ANDROID_COMMAND_CHEATS:
 		if (_command.action == 0) { _command.result=mAndroidCheatList(core);if(!_command.result)snprintf(_command.error,sizeof(_command.error),"无法读取金手指列表"); }
-		else if (_command.action == 6) {
+		else if (_command.action == 9) {
+            mAndroidCheatValidate(core,_command.payload,_command.path,_command.error,sizeof(_command.error));
+        } else if (_command.action == 6) {
 			if(!mAndroidCheatExport(core,_command.path,sizeof(_command.path)))snprintf(_command.error,sizeof(_command.error),"导出金手指失败");
 		} else if (_command.action == 8) { mCheatPressButton(core->cheatDevice(core),true);_cheatButtonFrames=2; }
-		else if(!mAndroidCheatChange(core,_command.action,_command.value,_command.fileKind,_command.floatValue!=0,_command.path,_command.payload,_command.error,sizeof(_command.error)) && !_command.error[0])snprintf(_command.error,sizeof(_command.error),"保存金手指失败，原列表已保留");
+		else if(!mAndroidCheatChange(core,_command.action,_command.value,_command.fileKind,_command.floatValue!=0,_command.path,_command.payload,_command.backups,_command.error,sizeof(_command.error)) && !_command.error[0])snprintf(_command.error,sizeof(_command.error),"保存金手指失败，原列表已保留");
 		break;
 	case ANDROID_COMMAND_SET_INT:
 		mCoreConfigSetIntValue(&core->config, _command.key, _command.value);
@@ -367,7 +377,7 @@ static void _runAndroidCommand(struct mCoreThread* thread) {
 		break;
 	case ANDROID_COMMAND_FILE: {
 			if (_command.fileKind == 8 || _command.fileKind == 9) {
-				_command.value = mAndroidImportSave(core, _command.path, _command.fileKind == 8, _command.error, sizeof(_command.error));
+				_command.value = mAndroidImportSave(core, _command.path, _command.fileKind == 8, _command.backups != 0, _command.error, sizeof(_command.error));
 				break;
 			}
 		struct VFile* vf = VFileOpen(_command.path, O_RDONLY);
@@ -439,18 +449,11 @@ static void _runAndroidCommand(struct mCoreThread* thread) {
 				if (!saved) snprintf(_command.error, sizeof(_command.error), "即时存档保存失败，请检查存储空间和路径");
 			mAndroidOverlaySetMessage(saved ? "State saved" : "State save failed");
 		} else if (_command.action == 3) {
-				char backup[4096];
-				if (!mAndroidBackupState(core, "before-slot", backup, sizeof(backup))) {
-					snprintf(_command.error, sizeof(_command.error), "自动备份失败，未读取存档");
-					break;
-				}
-				bool loaded = mCoreLoadState(core, _command.value, _stateFlags(core, false));
-				if (!loaded) {
-					struct VFile* vf = VFileOpen(backup, O_RDONLY);
-					bool restored = vf && mCoreLoadStateNamed(core, vf, SAVESTATE_SAVEDATA | SAVESTATE_RTC);
-					if (vf) vf->close(vf);
-					snprintf(_command.error, sizeof(_command.error), restored ? "此存档位不可用，已恢复原进度" : "存档加载失败，请从自动备份恢复进度");
-				}
+			struct VFile* vf = mCoreGetState(core, _command.value, false);
+			bool loaded = vf && mAndroidReadSnapshot(core, vf, _stateFlags(core, false),
+				_command.backups != 0, _command.error, sizeof(_command.error));
+			if (vf) vf->close(vf);
+			else snprintf(_command.error, sizeof(_command.error), "无法打开此存档位");
 			mAndroidOverlaySetMessage(loaded ? "State loaded" : "State load failed");
 			} else if (_command.action == 9) {
 				struct VFile* vf = mCoreGetState(core, _command.value, false);
@@ -801,13 +804,54 @@ JNIEXPORT jstring JNICALL Java_org_libsdl_app_MGBAMenu_nativeRomPath(JNIEnv* env
 JNIEXPORT jstring JNICALL Java_org_libsdl_app_MGBAMenu_nativeGameFolder(JNIEnv* env,jclass clazz) {
 	UNUSED(clazz);char folder[4096];return _activeThread && mAndroidGameFolder(_activeThread->core,folder,sizeof(folder))?(*env)->NewStringUTF(env,folder):NULL;
 }
-JNIEXPORT jstring JNICALL Java_org_libsdl_app_MGBACheats_nativeAction(JNIEnv* env,jclass clazz,jint action,jint index,jint type,jboolean enabled,jstring name,jstring text) {
+struct AndroidDevRequest {
+	enum mAndroidDevAction action;
+	uint32_t address;
+	const char* source;
+	size_t sourceSize;
+	char output[2048];
+};
+
+static void _runAndroidDevCommand(struct mCoreThread* thread) {
+	struct AndroidDevRequest* request = thread->userData;
+	mAndroidDevCommand(thread->core, request->action, request->address, request->source, request->sourceSize,
+		request->output, sizeof(request->output));
+}
+
+JNIEXPORT jbyteArray JNICALL Java_org_libsdl_app_MGBADeveloper_nativeAction(JNIEnv* env, jclass clazz, jint action, jint address, jbyteArray input) {
+	UNUSED(clazz);
+	struct AndroidDevRequest request = { .action = action, .address = (uint32_t) address };
+	char* output = request.output;
+	jsize size = input ? (*env)->GetArrayLength(env, input) : 0;
+	if (!_activeThread || !_activeThread->impl || !mCoreThreadIsActive(_activeThread) || !_menuPaused || mAndroidNetBusy()) {
+		snprintf(output, sizeof(request.output), "请先打开单机游戏并进入菜单");
+	} else if (action < ANDROID_DEV_STATUS || action > ANDROID_DEV_STOP || size > 32768) {
+		snprintf(output, sizeof(request.output), "调试操作无效，脚本最多 32 KiB");
+	} else {
+		jbyte* source = size ? (*env)->GetByteArrayElements(env, input, NULL) : NULL;
+		if (size && !source) return NULL;
+		request.source = (const char*) source;
+		request.sourceSize = size;
+		struct mCoreThread* thread = _activeThread;
+		thread->userData = &request;
+		mCoreThreadRunFunction(thread, _runAndroidDevCommand);
+		thread->userData = NULL;
+		_applySyncPolicy(thread);
+		if (source) (*env)->ReleaseByteArrayElements(env, input, source, JNI_ABORT);
+	}
+	jsize length = strlen(output);
+	jbyteArray result = (*env)->NewByteArray(env, length);
+	if (result && length) (*env)->SetByteArrayRegion(env, result, 0, length, (const jbyte*) output);
+	return result;
+}
+
+JNIEXPORT jstring JNICALL Java_org_libsdl_app_MGBACheats_nativeAction(JNIEnv* env,jclass clazz,jint action,jint index,jint type,jboolean enabled,jstring name,jstring text,jint backups) {
 	UNUSED(clazz);
 	if(!_activeThread || !_activeThread->impl)return (*env)->NewStringUTF(env,"请先打开游戏");
 	if(mAndroidNetBusy())return (*env)->NewStringUTF(env,"请先正常断开联机，再修改金手指");
-	if(action<0 || action>8)return (*env)->NewStringUTF(env,"操作无效");
+	if(action<0 || action>9)return (*env)->NewStringUTF(env,"操作无效");
 	if(text && (*env)->GetStringUTFLength(env,text)>32768)return (*env)->NewStringUTF(env,"代码过长，最多 32 KiB");
-	_command.type=ANDROID_COMMAND_CHEATS;_command.action=action;_command.value=index;_command.fileKind=type;_command.floatValue=enabled?1:0;
+	_command.type=ANDROID_COMMAND_CHEATS;_command.action=action;_command.value=index;_command.fileKind=type;_command.floatValue=enabled?1:0;_command.backups=backups & (ANDROID_BACKUP_PROGRESS | ANDROID_BACKUP_CHEATS);
 	_command.path[0]=_command.error[0]=0;_command.result=NULL;_command.payload=NULL;
 	if(name && !_copyJavaString(env,name,_command.path,sizeof(_command.path)))return (*env)->NewStringUTF(env,"名称过长");
 	if(text){const char* p=(*env)->GetStringUTFChars(env,text,NULL);if(!p)return NULL;_command.payload=strdup(p);(*env)->ReleaseStringUTFChars(env,text,p);if(!_command.payload)return (*env)->NewStringUTF(env,"内存不足");}
@@ -859,7 +903,7 @@ JNIEXPORT void JNICALL Java_org_libsdl_app_MGBAMenu_nativeCancelRomPicker(JNIEnv
 	SDL_PushEvent(&event);
 }
 
-JNIEXPORT jstring JNICALL Java_org_libsdl_app_MGBAMenu_nativeImportSave(JNIEnv* env, jclass clazz, jint kind, jstring pathString) {
+JNIEXPORT jstring JNICALL Java_org_libsdl_app_MGBAMenu_nativeImportSave(JNIEnv* env, jclass clazz, jint kind, jstring pathString, jboolean keepBackup) {
 	UNUSED(clazz);
 	if (mAndroidNetBusy()) return (*env)->NewStringUTF(env, "请先正常断开联机，再加载存档");
 	if (!_activeThread || !_activeThread->impl) return (*env)->NewStringUTF(env, "请先加载对应的 ROM");
@@ -867,6 +911,7 @@ JNIEXPORT jstring JNICALL Java_org_libsdl_app_MGBAMenu_nativeImportSave(JNIEnv* 
 		return (*env)->NewStringUTF(env, "无效的存档路径");
 	_command.type = ANDROID_COMMAND_FILE;
 	_command.fileKind = kind;
+	_command.backups = keepBackup;
 	_command.value = 0;
 	_command.error[0] = 0;
 	_submitCommand();
@@ -877,7 +922,7 @@ JNIEXPORT jboolean JNICALL Java_org_libsdl_app_MGBAMenu_nativeNetBusy(JNIEnv* en
 	UNUSED(env); UNUSED(clazz); return mAndroidNetBusy();
 }
 
-JNIEXPORT jstring JNICALL Java_org_libsdl_app_MGBASnapshots_nativeAction(JNIEnv* env, jclass clazz, jint fd, jboolean save) {
+JNIEXPORT jstring JNICALL Java_org_libsdl_app_MGBASnapshots_nativeAction(JNIEnv* env, jclass clazz, jint fd, jboolean save, jboolean keepBackup) {
 	UNUSED(clazz);
 	if (!_activeThread || !_activeThread->impl || !mCoreThreadIsActive(_activeThread))
 		return (*env)->NewStringUTF(env, "请先打开游戏");
@@ -886,6 +931,7 @@ JNIEXPORT jstring JNICALL Java_org_libsdl_app_MGBASnapshots_nativeAction(JNIEnv*
 	if (!vf) return (*env)->NewStringUTF(env, "无法打开快照文件");
 	_command.type = ANDROID_COMMAND_SNAPSHOT;
 	_command.action = save;
+	_command.backups = keepBackup;
 	_command.value = 0;
 	_command.error[0] = 0;
 	_command.snapshot = vf;
@@ -907,11 +953,11 @@ JNIEXPORT jboolean JNICALL Java_org_libsdl_app_MGBAMenu_nativeSlotOccupied(JNIEn
 	_command.type = ANDROID_COMMAND_GAME_ACTION; _command.action = 9; _command.value = slot;
 	_submitCommand(); return _command.value != 0;
 }
-JNIEXPORT jstring JNICALL Java_org_libsdl_app_MGBAMenu_nativeSlotAction(JNIEnv* env, jclass clazz, jint slot, jboolean save) {
+JNIEXPORT jstring JNICALL Java_org_libsdl_app_MGBAMenu_nativeSlotAction(JNIEnv* env, jclass clazz, jint slot, jboolean save, jboolean keepBackup) {
 	UNUSED(clazz);
 	if (!_activeThread || !_activeThread->impl || slot < 1 || slot > 9) return (*env)->NewStringUTF(env, "请先打开游戏");
 	if (mAndroidNetBusy()) return (*env)->NewStringUTF(env, "请先正常断开联机");
-	_command.type = ANDROID_COMMAND_GAME_ACTION; _command.action = save ? 2 : 3; _command.value = slot; _command.error[0] = 0;
+	_command.type = ANDROID_COMMAND_GAME_ACTION; _command.action = save ? 2 : 3; _command.backups = keepBackup; _command.value = slot; _command.error[0] = 0;
 	_submitCommand();
 	return _command.error[0] ? (*env)->NewStringUTF(env, _command.error) : NULL;
 }
@@ -944,7 +990,7 @@ JNIEXPORT jstring JNICALL Java_org_libsdl_app_MGBAMenu_nativeNetStatus(JNIEnv* e
 JNIEXPORT void JNICALL Java_org_libsdl_app_MGBAMenu_nativeNetStop(JNIEnv* env, jclass clazz) {
 	UNUSED(env); UNUSED(clazz); mAndroidNetStop();
 }
-JNIEXPORT jstring JNICALL Java_org_libsdl_app_MGBAMenu_nativeNetStart(JNIEnv* env, jclass clazz, jboolean host, jstring addressString, jstring codeString) {
+JNIEXPORT jstring JNICALL Java_org_libsdl_app_MGBAMenu_nativeNetStart(JNIEnv* env, jclass clazz, jboolean host, jstring addressString, jstring codeString, jboolean keepBackup) {
 	UNUSED(clazz);
 	if (!_activeThread || !_activeThread->impl || _activeThread->core->platform(_activeThread->core) != mPLATFORM_GBA)
 		return (*env)->NewStringUTF(env, "请先加载 GBA ROM 和自己的存档；本原型暂不支持 GB/GBC");
@@ -955,7 +1001,7 @@ JNIEXPORT jstring JNICALL Java_org_libsdl_app_MGBAMenu_nativeNetStart(JNIEnv* en
 	_rewinding = false;
 	mCoreThreadSetRewinding(_activeThread, false);
 	_command.type = ANDROID_COMMAND_UPDATE_SPEED; _command.value = 1; _submitCommand();
-	if (!mAndroidNetStart(host, address, code)) return (*env)->NewStringUTF(env, "启动失败：请检查 IPv4 地址、六位房间码或已有会话");
+	if (!mAndroidNetStart(host, address, code, keepBackup)) return (*env)->NewStringUTF(env, "启动失败：请检查 IPv4 地址、六位房间码或已有会话");
 	if (host && (_fastForward || _fastForwardHeld)) {
 		float ratio = -1; mCoreConfigGetFloatValue(&_activeThread->core->config, "fastForwardRatio", &ratio);
 		mAndroidNetSetSpeed(ratio > 1 && ratio < 10 ? (int) (ratio * 1000) : 10000);
@@ -1480,6 +1526,7 @@ int mSDLRun(struct mSDLRenderer* renderer, struct mArguments* args) {
 	thread.logger.logger = &_logger.d;
 	_normalAudioCapacity = mAudioBufferCapacity(renderer->core->getAudioBuffer(renderer->core));
 	thread.frameCallback = _androidFrameCallback;
+	thread.cleanCallback = _androidDevCleanup;
 	SDL_AtomicSet(&_emulatedFrameCounter, 0);
 		_frameDeadline = 0;
 		_cheatButtonFrames = 0;

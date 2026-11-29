@@ -94,7 +94,7 @@ final class MGBABrowser {
     private static void showMore(Activity activity, int request, boolean launcher, Runnable back) {
         ArrayList<String> names = new ArrayList<>(), descriptions = new ArrayList<>();
         names.add("应用导入目录"); descriptions.add("浏览复制到应用 Imports 的文件");
-        names.add("自动备份"); descriptions.add("恢复加载外部存档前的进度");
+        names.add("进度备份"); descriptions.add("恢复加载外部存档前的进度");
         names.add("联机恢复文件"); descriptions.add("查看各次联机会话保留的进度");
         ArrayList<Uri> folders = new ArrayList<>();
         for (android.content.UriPermission permission : activity.getContentResolver().getPersistedUriPermissions())

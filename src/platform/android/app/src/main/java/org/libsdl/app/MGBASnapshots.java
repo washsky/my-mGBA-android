@@ -181,7 +181,8 @@ final class MGBASnapshots {
         AlertDialog dialog = new MGBAUi.Builder(activity).setTitle(label(entry)).setView(content)
             .setPositiveButton(current ? "读取快照" : "打开游戏并读取", (d, w) -> {
                 if (isCurrentGame()) {
-                    load(activity, entry.state, () -> preview(entry));
+                    MGBAUi.chooseBackup(activity, "读取快照？", label(entry), "读取", false,
+                        flags -> load(activity, entry.state, flags != 0, () -> preview(entry)), () -> preview(entry));
                 } else {
                     MGBAMenu.openSnapshotGame(activity, rom, gameName, entry.state, () -> preview(entry));
                 }
@@ -234,7 +235,7 @@ final class MGBASnapshots {
             try {
                 if (create) {
                     if (!isCurrentGame() || MGBAMenu.filesBusy()) throw new IOException("当前游戏不可保存，请稍后再试");
-                    store.create(name, file -> runNative(file, true));
+                    store.create(name, file -> runNative(file, true, false));
                 } else {
                     store.rename(entry, name);
                 }
@@ -247,11 +248,11 @@ final class MGBASnapshots {
         });
     }
 
-    static void load(Activity activity, File file, Runnable retry) {
+    static void load(Activity activity, File file, boolean keepBackup, Runnable retry) {
         try {
             if (MGBAMenu.filesBusy()) throw new IOException("正在处理文件，请稍后再试");
-            runNative(file, false);
-            Toast.makeText(activity, "快照已读取，原进度已备份", Toast.LENGTH_SHORT).show();
+            runNative(file, false, keepBackup);
+            Toast.makeText(activity, keepBackup ? "快照已读取，原进度已备份" : "快照已读取", Toast.LENGTH_SHORT).show();
             MGBAMenu.returnToGame();
         } catch (IOException e) {
             new MGBAUi.Builder(activity).setTitle("无法读取快照").setMessage(e.getMessage())
@@ -259,16 +260,16 @@ final class MGBASnapshots {
         }
     }
 
-    private static void runNative(File file, boolean save) throws IOException {
+    private static void runNative(File file, boolean save, boolean keepBackup) throws IOException {
         int mode = save ? ParcelFileDescriptor.MODE_CREATE | ParcelFileDescriptor.MODE_READ_WRITE
             : ParcelFileDescriptor.MODE_READ_ONLY;
         try (ParcelFileDescriptor fd = ParcelFileDescriptor.open(file, mode)) {
-            String error = nativeAction(fd.getFd(), save);
+            String error = nativeAction(fd.getFd(), save, keepBackup);
             if (error != null) throw new IOException(error);
         }
     }
 
-    private static native String nativeAction(int fd, boolean save);
+    private static native String nativeAction(int fd, boolean save, boolean keepBackup);
 
     private void error(String message, Runnable action) {
         new MGBAUi.Builder(activity).setTitle("无法读取快照目录").setMessage(message)
